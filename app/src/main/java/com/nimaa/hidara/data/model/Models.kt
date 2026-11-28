@@ -1,0 +1,110 @@
+package com.nimaa.hidara.data.model
+
+/** Something that can sit in a shelf or a search result. */
+sealed interface MusicItem {
+    val id: String
+    val title: String
+    val thumbnail: String?
+}
+
+data class ArtistRef(val name: String, val id: String? = null)
+
+data class AlbumRef(val title: String, val id: String)
+
+data class Song(
+    /** YouTube video id, or "local:<MediaStore id>" for files on the phone. */
+    override val id: String,
+    override val title: String,
+    val artists: List<ArtistRef> = emptyList(),
+    val album: AlbumRef? = null,
+    val durationMs: Long? = null,
+    override val thumbnail: String? = null,
+    val isVideo: Boolean = false,
+    val explicit: Boolean = false,
+    /** Set for downloaded and phone files: what to play instead of streaming. */
+    val localUri: String? = null,
+) : MusicItem {
+    val artistLine: String get() = artists.joinToString(", ") { it.name }
+    val isLocalFile: Boolean get() = id.startsWith(LOCAL_PREFIX)
+
+    companion object {
+        const val LOCAL_PREFIX = "local:"
+    }
+}
+
+data class AlbumItem(
+    override val id: String,
+    override val title: String,
+    val artists: List<ArtistRef> = emptyList(),
+    val year: String? = null,
+    override val thumbnail: String? = null,
+    val isSingle: Boolean = false,
+) : MusicItem {
+    val artistLine: String get() = artists.joinToString(", ") { it.name }
+}
+
+data class ArtistItem(
+    override val id: String,
+    override val title: String,
+    val subtitle: String? = null,
+    override val thumbnail: String? = null,
+) : MusicItem
+
+data class PlaylistItem(
+    /** Without the "VL" browse prefix. */
+    override val id: String,
+    override val title: String,
+    val subtitle: String? = null,
+    override val thumbnail: String? = null,
+) : MusicItem
+
+/** A titled row of items: a home shelf, a search category, an artist's albums. */
+data class Shelf(
+    val title: String,
+    val items: List<MusicItem>,
+    val subtitle: String? = null,
+)
+
+data class AlbumPage(
+    val album: AlbumItem,
+    val songs: List<Song>,
+    val description: String? = null,
+    val otherVersions: List<AlbumItem> = emptyList(),
+)
+
+data class ArtistPage(
+    val artist: ArtistItem,
+    val description: String? = null,
+    val subscribers: String? = null,
+    val shelves: List<Shelf> = emptyList(),
+    /** Playlist id that plays a radio from this artist. */
+    val radioId: String? = null,
+)
+
+data class PlaylistPage(
+    val playlist: PlaylistItem,
+    val songs: List<Song>,
+    val author: String? = null,
+    val count: String? = null,
+)
+
+data class SearchPage(
+    val top: MusicItem? = null,
+    val shelves: List<Shelf> = emptyList(),
+)
+
+/** What the YouTube Music "next" endpoint says about a song. */
+data class NextPage(
+    val songs: List<Song>,
+    val lyricsBrowseId: String? = null,
+    val relatedBrowseId: String? = null,
+)
+
+enum class SearchFilter(val params: String?) {
+    All(null),
+    Songs("EgWKAQIIAWoMEA4QChADEAQQCRAF"),
+    Videos("EgWKAQIQAWoMEA4QChADEAQQCRAF"),
+    Albums("EgWKAQIYAWoMEA4QChADEAQQCRAF"),
+    Artists("EgWKAQIgAWoMEA4QChADEAQQCRAF"),
+    Playlists("EgeKAQQoAEABagwQDhAKEAMQBBAJEAU="),
+}
