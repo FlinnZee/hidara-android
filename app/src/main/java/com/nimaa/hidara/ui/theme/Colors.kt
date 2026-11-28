@@ -36,6 +36,16 @@ data class HidaraColors(
 ) {
     /** Hairline between regions: fg0 at 9% over the base. */
     val line: Color get() = fg0.copy(alpha = 0.09f)
+
+    companion object {
+        /** The OLED option: true black, the surface steps kept just above it. */
+        val PureBlack = HidaraColors(
+            bg0 = Color(0xFF000000),
+            bg1 = Color(0xFF0C0D12),
+            bg2 = Color(0xFF16171F),
+            bg3 = Color(0xFF24262F),
+        )
+    }
 }
 
 val LocalHidaraColors = staticCompositionLocalOf { HidaraColors() }

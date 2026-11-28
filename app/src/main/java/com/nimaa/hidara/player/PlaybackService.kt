@@ -1,0 +1,382 @@
+package com.nimaa.hidara.player
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.os.Build
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.nimaa.hidara.MainActivity
+import com.nimaa.hidara.R
+import com.nimaa.hidara.data.Prefs
+import com.nimaa.hidara.data.innertube.at
+import com.nimaa.hidara.data.innertube.str
+import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.data.stream.StreamUnavailableException
+import com.nimaa.hidara.graph
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.pow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Plays music in the background: one ExoPlayer, one media session (which gives
+ * the notification, the lock screen, headphone buttons and Bluetooth for
+ * free), and the things hidara adds on top: volume levelling, fades between
+ * songs, autoplay, the sleep timer, beat haptics, history and YouTube Music
+ * reporting.
+ */
+@UnstableApi
+class PlaybackService : MediaSessionService() {
+    private val graph by lazy { application.graph }
+    private val scope = MainScope()
+    private lateinit var player: ExoPlayer
+    private lateinit var session: MediaSession
+    private val tap = BeatTap()
+    private var effects: AudioEffects? = null
+
+    /** The song being listened to and how much of it has been heard. */
+    private var listening: Song? = null
+    private var heardMs = 0L
+    private var retriedFor: String? = null
+    private var autoplayJob: Job? = null
+
+    private var levelGain = 1f
+    private var fadeGain = 1f
+    private val loudness = ConcurrentHashMap<String, Float>()
+
+    /** Measured time from decoding to hearing, for lining the beat up with the sound. */
+    private var latencyMs = 300L
+    private var startPosition = 0L
+
+    private val prefs: Prefs get() = graph.settings.prefs.value
+
+    override fun onCreate() {
+        super.onCreate()
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(TeeAudioProcessor(tap)))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(graph.dataSources))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(listener)
+
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN_PLAYER, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setCallback(callback)
+            .setSessionActivity(open)
+            .build()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_hidara) },
+        )
+
+        scope.launch { restoreQueue() }
+        scope.launch { graph.settings.prefs.collectLatest { effects?.apply(it) } }
+        scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
+        scope.launch { tick() }
+        scope.launch { beats() }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        finishListen()
+        saveQueue()
+        session.release()
+        player.release()
+        effects?.release()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private val callback = object : MediaSession.Callback {
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(mediaItems.map(MediaItems::restoreUri).toMutableList())
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val saved = graph.savedQueueBlocking()
+                ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing played yet"))
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    saved.songs.map { (song, auto) -> MediaItems.of(song, auto) },
+                    saved.index,
+                    saved.positionMs,
+                ),
+            )
+        }
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            finishListen()
+            listening = mediaItem?.let(MediaItems::toSong)
+            heardMs = 0
+            startPosition = player.currentPosition
+            PlayerHub.problem.value = null
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) retriedFor = null
+            if (PlayerHub.sleepAtSongEnd.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                PlayerHub.sleepAtSongEnd.value = false
+            }
+            listening?.let { song -> scope.launch { applyLevelling(song) } }
+            topUpAutoplay()
+            saveQueue()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            startPosition = newPosition.positionMs
+        }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveQueue()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) saveQueue()
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            effects?.release()
+            effects = AudioEffects(audioSessionId).also {
+                it.apply(prefs)
+                PlayerHub.equalizer.value = it.info
+                applyVolume()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val id = player.currentMediaItem?.mediaId
+            val cause = generateSequence(error as Throwable) { it.cause }
+            val expired = cause.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode in listOf(403, 410) }
+            // A stream URL YouTube stopped honouring: get a fresh one, once, and carry on where it was
+            if (id != null && expired && retriedFor != id) {
+                retriedFor = id
+                graph.streams.forget(id)
+                val position = player.currentPosition
+                player.prepare()
+                player.seekTo(position)
+                player.play()
+                return
+            }
+            PlayerHub.problem.value = when {
+                cause.any { it is StreamUnavailableException } -> cause.first { it is StreamUnavailableException }.message
+                cause.any { it is HttpDataSource.HttpDataSourceException } -> "No connection. Downloaded songs still play."
+                else -> "This song couldn't play (${error.errorCodeName})."
+            }
+            // Move on rather than stall the queue
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+            }
+        }
+    }
+
+    /** Every quarter second while playing: listening time, fades, the sleep timer. */
+    private suspend fun tick() {
+        var lastSave = 0L
+        while (scope.isActive) {
+            delay(250)
+            if (player.isPlaying) {
+                heardMs += 250
+                fade()
+                val now = System.currentTimeMillis()
+                if (now - lastSave > 10_000) {
+                    lastSave = now
+                    saveQueue()
+                }
+                PlayerHub.sleepAt.value?.let { at ->
+                    if (now >= at) {
+                        PlayerHub.sleepAt.value = null
+                        player.pause()
+                    }
+                }
+                calibrate()
+            }
+        }
+    }
+
+    /** Fades in at the start of a song and out at its end, when a fade length is set. */
+    private fun fade() {
+        val fadeMs = prefs.fadeSeconds * 1000L
+        val duration = player.duration
+        fadeGain = if (fadeMs <= 0 || duration == C.TIME_UNSET) {
+            1f
+        } else {
+            val position = player.currentPosition
+            val fromEnd = duration - position
+            when {
+                position < fadeMs -> (position.toFloat() / fadeMs).coerceIn(0.05f, 1f)
+                fromEnd < fadeMs && player.hasNextMediaItem() -> (fromEnd.toFloat() / fadeMs).coerceIn(0f, 1f)
+                else -> 1f
+            }
+        }
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        player.volume = (levelGain * fadeGain).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Volume levelling from YouTube's own loudness measurement: songs louder
+     * than its target come down, quiet ones go up a little (at most 6 dB).
+     */
+    private suspend fun applyLevelling(song: Song) {
+        if (!prefs.levelVolume || song.isLocalFile) {
+            levelGain = 1f
+            effects?.boost(0)
+            PlayerHub.levelling.value = null
+            applyVolume()
+            return
+        }
+        val db = loudness[song.id] ?: runCatching {
+            graph.innerTube.player(song.id).at("playerConfig", "audioConfig", "loudnessDb").str?.toFloatOrNull()
+        }.getOrNull()?.also { loudness[song.id] = it }
+        if (listening?.id != song.id) return
+        val change = -(db ?: 0f)
+        levelGain = if (change < 0) 10f.pow(change / 20f) else 1f
+        effects?.boost(if (change > 0) (minOf(change, 6f) * 100).toInt() else 0)
+        PlayerHub.levelling.value = db
+        applyVolume()
+    }
+
+    /** Count what was heard of the song that just ended, as a play or a skip. */
+    private fun finishListen() {
+        val song = listening ?: return
+        val heard = heardMs
+        listening = null
+        heardMs = 0
+        if (heard < 3_000) return
+        val needed = minOf(30_000L, (song.durationMs ?: 60_000L) / 2)
+        val skipped = heard < needed
+        scope.launch {
+            graph.library.recordPlay(song, heard, skipped, source = "phone", at = System.currentTimeMillis() - heard)
+            if (!skipped) graph.ytm.reportPlay(song)
+        }
+    }
+
+    /** Keep a few songs ahead of the end of the queue, in the spirit of what's playing. */
+    private fun topUpAutoplay() {
+        if (!prefs.autoplay || autoplayJob?.isActive == true) return
+        val current = player.currentMediaItem ?: return
+        val song = MediaItems.toSong(current)
+        if (song.isLocalFile || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (player.mediaItemCount - player.currentMediaItemIndex > 3) return
+        autoplayJob = scope.launch {
+            val next = runCatching { graph.music.next(song.id) }.getOrNull() ?: return@launch
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+            val fresh = next.songs.filter { it.id !in queued }.take(20)
+            if (fresh.isNotEmpty()) player.addMediaItems(fresh.map { MediaItems.of(it, autoplay = true) })
+        }
+    }
+
+    /** Fire the bass hits once the listener actually hears them: beat haptics and the cover's pulse. */
+    private suspend fun beats() {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        while (scope.isActive) {
+            delay(16)
+            val p = prefs
+            if (!player.isPlaying || (!p.haptics && !p.bassPulse)) {
+                tap.hits.clear()
+                continue
+            }
+            val now = SystemClock.elapsedRealtime()
+            while (true) {
+                val hit = tap.hits.peek() ?: break
+                if (hit + latencyMs > now) break
+                tap.hits.poll()
+                if (now - (hit + latencyMs) > 120) continue
+                PlayerHub.pulse.value = now
+                if (p.haptics) runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(22, 200)) }
+            }
+        }
+    }
+
+    /** Output latency = when the first buffer was decoded vs. when its sound started playing. */
+    private fun calibrate() {
+        val decodedAt = tap.firstBufferAt
+        if (decodedAt == 0L) return
+        val played = player.currentPosition - startPosition
+        if (played !in 200..3_000) return
+        val heardFrom = SystemClock.elapsedRealtime() - played
+        val measured = heardFrom - decodedAt
+        if (measured in 30..1_500) latencyMs = (latencyMs * 3 + measured) / 4
+    }
+
+    private fun saveQueue() {
+        if (player.mediaItemCount == 0) return
+        val songs = (0 until player.mediaItemCount).map { i ->
+            val item = player.getMediaItemAt(i)
+            MediaItems.toSong(item) to MediaItems.isAutoplay(item)
+        }
+        val queue = SavedQueue(songs, player.currentMediaItemIndex, player.currentPosition, PlayerHub.source.value)
+        scope.launch { graph.saveQueue(queue) }
+    }
+
+    private suspend fun restoreQueue() {
+        if (player.mediaItemCount > 0) return
+        val saved = graph.savedQueue() ?: return
+        if (saved.songs.isEmpty()) return
+        PlayerHub.source.value = saved.source
+        player.setMediaItems(
+            saved.songs.map { (song, auto) -> MediaItems.of(song, auto) },
+            saved.index.coerceIn(0, saved.songs.size - 1),
+            saved.positionMs,
+        )
+        // Not prepared: the session prepares when play is pressed, so launching costs no data
+    }
+}

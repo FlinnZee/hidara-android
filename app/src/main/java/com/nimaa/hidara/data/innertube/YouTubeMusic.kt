@@ -49,7 +49,8 @@ class YouTubeMusic(val api: InnerTube) {
             }
             kinds.getOrPut(kind) { mutableListOf() } += item
         }
-        return kinds.map { (title, list) -> Shelf(title, list) }
+        val order = listOf("Songs", "Artists", "Albums", "Videos", "Playlists")
+        return kinds.entries.sortedBy { order.indexOf(it.key) }.map { (title, list) -> Shelf(title, list) }
     }
 
     suspend fun suggestions(input: String): List<String> {

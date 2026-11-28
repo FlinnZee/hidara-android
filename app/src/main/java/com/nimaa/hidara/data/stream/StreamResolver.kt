@@ -64,7 +64,11 @@ class StreamUnavailableException(message: String, cause: Throwable? = null) : Ex
  * which handles YouTube's signature and throttling ciphers. URLs are cached
  * until shortly before they expire.
  */
-class StreamResolver(client: OkHttpClient, private val quality: () -> StreamQuality = { StreamQuality.High }) {
+class StreamResolver(
+    client: OkHttpClient,
+    private val quality: () -> StreamQuality = { StreamQuality.High },
+    private val downloadQuality: () -> StreamQuality = { StreamQuality.High },
+) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
 
     init {
@@ -81,12 +85,19 @@ class StreamResolver(client: OkHttpClient, private val quality: () -> StreamQual
     /** Blocking; call off the main thread (ExoPlayer's loader threads are fine). */
     fun resolveBlocking(videoId: String): ResolvedStream {
         cached(videoId)?.let { return it }
+        return extract(videoId, quality()).also { cache[videoId] = it }
+    }
+
+    /** A fresh URL at the download quality; not cached, downloads ask once. */
+    fun resolveForDownload(videoId: String): ResolvedStream = extract(videoId, downloadQuality())
+
+    private fun extract(videoId: String, quality: StreamQuality): ResolvedStream {
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
         } catch (e: Exception) {
             throw StreamUnavailableException("Couldn't get this song from YouTube: ${e.message}", e)
         }
-        val stream = pick(info.audioStreams.filter { it.isUrl && it.content.isNotBlank() })
+        val stream = pick(info.audioStreams.filter { it.isUrl && it.content.isNotBlank() }, quality)
             ?: throw StreamUnavailableException("YouTube offered no audio for this song")
         val url = stream.content
         val expire = EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
@@ -98,16 +109,16 @@ class StreamResolver(client: OkHttpClient, private val quality: () -> StreamQual
             bitrate = kbps(stream),
             expiresAt = expire,
             durationMs = info.duration * 1000,
-        ).also { cache[videoId] = it }
+        )
     }
 
     suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) { resolveBlocking(videoId) }
 
-    private fun pick(streams: List<AudioStream>): AudioStream? {
+    private fun pick(streams: List<AudioStream>, quality: StreamQuality): AudioStream? {
         // Prefer the original-language track over dubbed ones, then sort by bitrate
         val original = streams.filter { it.audioTrackType == null || it.audioTrackType?.name == "ORIGINAL" }.ifEmpty { streams }
         val byRate = original.sortedBy { kbps(it) }
-        return when (quality()) {
+        return when (quality) {
             StreamQuality.High -> byRate.lastOrNull()
             StreamQuality.Normal -> byRate.lastOrNull { kbps(it) <= 140 } ?: byRate.firstOrNull()
             StreamQuality.DataSaver -> byRate.firstOrNull()

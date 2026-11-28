@@ -1,12 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The hidara mark: an "h" whose right leg ends in a note head (src/renderer/src/shared/ui/markShape.ts),
+     sized for the adaptive icon's safe zone. Also the launch splash. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1024"
     android:viewportHeight="1024">
-    <group android:pivotX="512" android:pivotY="512" android:scaleX="0.8" android:scaleY="0.8" android:translateX="-6.4" android:translateY="6.4">
-        <path android:pathData="M256,554 A214,214 0 1,1 684,554 A214,214 0 1,1 256,554" android:strokeColor="#FF0E0C1D" android:strokeWidth="58" android:fillColor="#00000000" />
-        <path android:pathData="M852.5,376.8 A356,356 0 1,1 647.2,171.5" android:strokeColor="#FF0E0C1D" android:strokeWidth="50" android:strokeLineCap="round" android:fillColor="#00000000" />
-        <path android:pathData="M322,604 A98,98 0 1,1 518,604 A98,98 0 1,1 322,604 Z" android:fillColor="#FF0E0C1D" />
+    <group android:translateX="512" android:translateY="512">
+        <group android:scaleX="0.8" android:scaleY="0.8">
+            <group android:translateX="-480" android:translateY="-534">
+                <!-- A soft halo in place of the desktop icon's glow -->
+                <path
+                    android:strokeColor="#2E9C8CFF"
+                    android:strokeWidth="150"
+                    android:strokeLineCap="round"
+                    android:pathData="M330,236V790M330,600a140,140 0 0,1 280,0v140" />
+                <group android:pivotX="610" android:pivotY="752" android:rotation="-20">
+                    <path
+                        android:fillColor="#2E9C8CFF"
+                        android:pathData="M481,752a129,111 0 1,0 258,0a129,111 0 1,0 -258,0z" />
+                </group>
+                <path
+                    android:strokeWidth="84"
+                    android:strokeLineCap="round"
+                    android:pathData="M330,236V790M330,600a140,140 0 0,1 280,0v140">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient android:type="linear" android:startX="280" android:startY="830" android:endX="720" android:endY="230">
+                            <item android:offset="0" android:color="#FFFFFFFF" />
+                            <item android:offset="0.55" android:color="#FFE9E4FF" />
+                            <item android:offset="1" android:color="#FFA8F4FF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <group android:pivotX="610" android:pivotY="752" android:rotation="-20">
+                    <path android:pathData="M514,752a96,78 0 1,0 192,0a96,78 0 1,0 -192,0z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="514" android:startY="830" android:endX="706" android:endY="674">
+                                <item android:offset="0" android:color="#FFFFFFFF" />
+                                <item android:offset="1" android:color="#FFE9E4FF" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+            </group>
+        </group>
     </group>
 </vector>

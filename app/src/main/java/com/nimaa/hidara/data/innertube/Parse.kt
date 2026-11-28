@@ -29,7 +29,9 @@ internal object Parse {
     fun upscale(url: String, size: Int = 544): String = when {
         url.contains("googleusercontent.com") || url.contains("ggpht.com") ->
             url.replace(Regex("""=w\d+-h\d+.*$"""), "=w$size-h$size-l90-rj")
-        url.contains("i.ytimg.com") -> url.substringBefore("?")
+        // Video frames: the 16:9 one has no letterbox bars, so it crops cleanly to a square
+        url.contains("i.ytimg.com") -> Regex("""/vi(?:_webp)?/([^/]+)/""").find(url)?.groupValues?.get(1)
+            ?.let { "https://i.ytimg.com/vi/$it/hq720.jpg" } ?: url.substringBefore("?")
         else -> url
     }
 
@@ -111,7 +113,8 @@ internal object Parse {
         val col0 = flex.getOrNull(0).at("musicResponsiveListItemFlexColumnRenderer", "text")
         val title = col0.text ?: return null
         val runs1 = flex.getOrNull(1).at("musicResponsiveListItemFlexColumnRenderer", "text", "runs")
-        val runs2 = flex.getOrNull(2).at("musicResponsiveListItemFlexColumnRenderer", "text", "runs")
+        // Later columns hold plays and, on artist pages, the album
+        val rest = flex.drop(2).map { byline(it.at("musicResponsiveListItemFlexColumnRenderer", "text", "runs")) }
         val thumb = thumbnail(r.at("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails"))
         val videoId = r.at("playlistItemData", "videoId").str
             ?: col0.at("runs", 0, "navigationEndpoint", "watchEndpoint", "videoId").str
@@ -119,7 +122,6 @@ internal object Parse {
                 "playNavigationEndpoint", "watchEndpoint", "videoId").str
         if (videoId != null) {
             val line = byline(runs1)
-            val extra = byline(runs2)
             val fixed = r.at("fixedColumns", 0, "musicResponsiveListItemFixedColumnRenderer", "text").text
             val videoType = col0.at("runs", 0, "navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs",
                 "watchEndpointMusicConfig", "musicVideoType").str
@@ -127,8 +129,8 @@ internal object Parse {
                 id = videoId,
                 title = title,
                 artists = line.artists,
-                album = line.album ?: extra.album,
-                durationMs = line.durationMs ?: durationMs(fixed),
+                album = line.album ?: rest.firstNotNullOfOrNull { it.album },
+                durationMs = line.durationMs ?: rest.firstNotNullOfOrNull { it.durationMs } ?: durationMs(fixed),
                 thumbnail = thumb,
                 isVideo = videoType != null && videoType != "MUSIC_VIDEO_TYPE_ATV",
                 explicit = r.find("badges")?.toString()?.contains("MUSIC_EXPLICIT_BADGE") == true,

@@ -1,0 +1,156 @@
+package com.nimaa.hidara.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.nimaa.hidara.data.stream.StreamQuality
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private val Context.store by preferencesDataStore("settings")
+
+enum class LyricsSource { Auto, Lrclib, YouTube }
+
+/** Everything the person can change, with the defaults a first run gets. */
+data class Prefs(
+    val qualityWifi: StreamQuality = StreamQuality.High,
+    val qualityMobile: StreamQuality = StreamQuality.Normal,
+    val downloadQuality: StreamQuality = StreamQuality.High,
+    val levelVolume: Boolean = true,
+    val fadeSeconds: Int = 0,
+    val autoplay: Boolean = true,
+    val haptics: Boolean = false,
+    val bassPulse: Boolean = true,
+    val lyricsSource: LyricsSource = LyricsSource.Auto,
+    val coverColors: Boolean = true,
+    val pureBlack: Boolean = false,
+    val ytmReportPlays: Boolean = true,
+    val ytmCountElsewhere: Boolean = true,
+    val ytmSyncLikes: Boolean = true,
+    val eqEnabled: Boolean = false,
+    /** Band levels in millibels, comma separated; empty means flat. */
+    val eqBands: String = "",
+    val eqPreset: String = "Flat",
+    /** 0..100 */
+    val bassBoost: Int = 0,
+    /** Stereo widening, 0..100 */
+    val widen: Int = 0,
+    val onboarded: Boolean = false,
+    val cacheMb: Int = 512,
+)
+
+class Settings(private val context: Context, scope: CoroutineScope) {
+    private object K {
+        val qualityWifi = stringPreferencesKey("quality_wifi")
+        val qualityMobile = stringPreferencesKey("quality_mobile")
+        val downloadQuality = stringPreferencesKey("download_quality")
+        val levelVolume = booleanPreferencesKey("level_volume")
+        val fadeSeconds = intPreferencesKey("fade_seconds")
+        val autoplay = booleanPreferencesKey("autoplay")
+        val haptics = booleanPreferencesKey("haptics")
+        val bassPulse = booleanPreferencesKey("bass_pulse")
+        val lyricsSource = stringPreferencesKey("lyrics_source")
+        val coverColors = booleanPreferencesKey("cover_colors")
+        val pureBlack = booleanPreferencesKey("pure_black")
+        val ytmReportPlays = booleanPreferencesKey("ytm_report_plays")
+        val ytmCountElsewhere = booleanPreferencesKey("ytm_count_elsewhere")
+        val ytmSyncLikes = booleanPreferencesKey("ytm_sync_likes")
+        val eqEnabled = booleanPreferencesKey("eq_enabled")
+        val eqBands = stringPreferencesKey("eq_bands")
+        val eqPreset = stringPreferencesKey("eq_preset")
+        val bassBoost = intPreferencesKey("bass_boost")
+        val widen = intPreferencesKey("widen")
+        val onboarded = booleanPreferencesKey("onboarded")
+        val cacheMb = intPreferencesKey("cache_mb")
+    }
+
+    private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, fallback: E): E =
+        this[key]?.let { name -> enumValues<E>().firstOrNull { it.name == name } } ?: fallback
+
+    private fun read(p: Preferences): Prefs {
+        val d = Prefs()
+        return Prefs(
+            qualityWifi = p.enum(K.qualityWifi, d.qualityWifi),
+            qualityMobile = p.enum(K.qualityMobile, d.qualityMobile),
+            downloadQuality = p.enum(K.downloadQuality, d.downloadQuality),
+            levelVolume = p[K.levelVolume] ?: d.levelVolume,
+            fadeSeconds = p[K.fadeSeconds] ?: d.fadeSeconds,
+            autoplay = p[K.autoplay] ?: d.autoplay,
+            haptics = p[K.haptics] ?: d.haptics,
+            bassPulse = p[K.bassPulse] ?: d.bassPulse,
+            lyricsSource = p.enum(K.lyricsSource, d.lyricsSource),
+            coverColors = p[K.coverColors] ?: d.coverColors,
+            pureBlack = p[K.pureBlack] ?: d.pureBlack,
+            ytmReportPlays = p[K.ytmReportPlays] ?: d.ytmReportPlays,
+            ytmCountElsewhere = p[K.ytmCountElsewhere] ?: d.ytmCountElsewhere,
+            ytmSyncLikes = p[K.ytmSyncLikes] ?: d.ytmSyncLikes,
+            eqEnabled = p[K.eqEnabled] ?: d.eqEnabled,
+            eqBands = p[K.eqBands] ?: d.eqBands,
+            eqPreset = p[K.eqPreset] ?: d.eqPreset,
+            bassBoost = p[K.bassBoost] ?: d.bassBoost,
+            widen = p[K.widen] ?: d.widen,
+            onboarded = p[K.onboarded] ?: d.onboarded,
+            cacheMb = p[K.cacheMb] ?: d.cacheMb,
+        )
+    }
+
+    private val _ready = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** True once the settings file has been read, so a returning person never sees the first-run screens. */
+    val ready: StateFlow<Boolean> = _ready
+
+    /** Current settings; starts at the defaults until the file is read. */
+    val prefs: StateFlow<Prefs> = context.store.data
+        .map { read(it).also { _ready.value = true } }
+        .stateIn(scope, SharingStarted.Eagerly, Prefs())
+
+    private val writer = scope
+
+    fun update(change: Prefs.() -> Prefs) {
+        writer.launch {
+            context.store.edit { p ->
+                val next = read(p).change()
+                p[K.qualityWifi] = next.qualityWifi.name
+                p[K.qualityMobile] = next.qualityMobile.name
+                p[K.downloadQuality] = next.downloadQuality.name
+                p[K.levelVolume] = next.levelVolume
+                p[K.fadeSeconds] = next.fadeSeconds
+                p[K.autoplay] = next.autoplay
+                p[K.haptics] = next.haptics
+                p[K.bassPulse] = next.bassPulse
+                p[K.lyricsSource] = next.lyricsSource.name
+                p[K.coverColors] = next.coverColors
+                p[K.pureBlack] = next.pureBlack
+                p[K.ytmReportPlays] = next.ytmReportPlays
+                p[K.ytmCountElsewhere] = next.ytmCountElsewhere
+                p[K.ytmSyncLikes] = next.ytmSyncLikes
+                p[K.eqEnabled] = next.eqEnabled
+                p[K.eqBands] = next.eqBands
+                p[K.eqPreset] = next.eqPreset
+                p[K.bassBoost] = next.bassBoost
+                p[K.widen] = next.widen
+                p[K.onboarded] = next.onboarded
+                p[K.cacheMb] = next.cacheMb
+            }
+        }
+    }
+
+    /** Small values that aren't settings: the YouTube Music history snapshot, the saved queue. */
+    suspend fun putRaw(key: String, value: String?) {
+        context.store.edit { p ->
+            val k = stringPreferencesKey("raw_$key")
+            if (value == null) p.remove(k) else p[k] = value
+        }
+    }
+
+    suspend fun getRaw(key: String): String? = context.store.data.first()[stringPreferencesKey("raw_$key")]
+}

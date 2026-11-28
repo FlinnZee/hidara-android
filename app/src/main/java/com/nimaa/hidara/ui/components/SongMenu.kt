@@ -1,0 +1,223 @@
+package com.nimaa.hidara.ui.components
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nimaa.hidara.R
+import com.nimaa.hidara.data.db.DownloadState
+import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.graph
+import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.theme.hidara
+import kotlinx.coroutines.launch
+
+/** Short confirmations ("Added to the queue") at the bottom of the screen. */
+val LocalToast = staticCompositionLocalOf<SnackbarHostState> { SnackbarHostState() }
+
+/** Liking a song here and, when signed in, on YouTube Music. */
+suspend fun setLiked(context: Context, song: Song, liked: Boolean) {
+    context.graph.library.setLiked(song, liked)
+    context.graph.ytm.rate(song, liked)
+}
+
+fun shareSong(context: Context, song: Song) {
+    if (song.isLocalFile) return
+    val text = "${song.title} – ${song.artistLine}\nhttps://music.youtube.com/watch?v=${song.id}"
+    context.startActivity(
+        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null),
+    )
+}
+
+/** Everything that can be done with one song, as a sheet. [extra] adds context actions (remove from playlist). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -> Unit) -> Unit)? = null) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val nav = LocalNav.current
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val liked by graph.library.likedIds.collectAsState(emptySet())
+    val download by graph.downloads.observe(song.id).collectAsState(null)
+    var picking by remember { mutableStateOf(false) }
+    val isLiked = song.id in liked
+
+    fun close() = onDismiss()
+    fun say(text: String) = scope.launch { toast.showSnackbar(text) }
+
+    if (picking) {
+        AddToPlaylistSheet(listOf(song), onDismiss = { picking = false; close() })
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 8.dp)) {
+            Row(Modifier.padding(horizontal = PageGutter, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(song.thumbnail, Modifier.size(52.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val playNext = stringResource(R.string.playing_next)
+            val queued = stringResource(R.string.added_to_queue)
+            MenuRow(R.drawable.ph_queue, stringResource(R.string.play_next)) {
+                graph.player.playNext(listOf(song)); say(playNext); close()
+            }
+            MenuRow(R.drawable.ph_list_plus, stringResource(R.string.add_to_queue)) {
+                graph.player.addToQueue(listOf(song)); say(queued); close()
+            }
+            MenuRow(R.drawable.ph_plus, stringResource(R.string.add_to_playlist)) { picking = true }
+            MenuRow(
+                if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
+                stringResource(if (isLiked) R.string.unlike else R.string.like),
+            ) {
+                scope.launch { setLiked(context, song, !isLiked) }; close()
+            }
+            if (!song.isLocalFile) {
+                val downloading = stringResource(R.string.download_started)
+                if (download?.state == DownloadState.Done || download?.state == DownloadState.Running) {
+                    MenuRow(R.drawable.ph_trash, stringResource(R.string.remove_download)) {
+                        scope.launch { graph.downloads.remove(song.id) }; close()
+                    }
+                } else {
+                    MenuRow(R.drawable.ph_download_simple, stringResource(R.string.download)) {
+                        scope.launch { graph.downloads.add(listOf(song)) }; say(downloading); close()
+                    }
+                }
+                MenuRow(R.drawable.ph_radio, stringResource(R.string.start_radio)) {
+                    graph.player.radio(song); close()
+                }
+            }
+            song.album?.takeIf { !it.id.startsWith("localalbum") }?.let { album ->
+                MenuRow(R.drawable.ph_folder, stringResource(R.string.go_to_album)) { nav.album(album.id); close() }
+            }
+            song.artists.firstOrNull { it.id != null }?.let { artist ->
+                MenuRow(R.drawable.ph_user_circle, stringResource(R.string.go_to_artist, artist.name)) {
+                    nav.artist(artist.id!!); close()
+                }
+            }
+            if (!song.isLocalFile) {
+                MenuRow(R.drawable.ph_share_network, stringResource(R.string.share)) { shareSong(context, song); close() }
+            }
+            extra?.invoke { close() }
+        }
+    }
+}
+
+@Composable
+fun MenuRow(icon: Int, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = PageGutter, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = hidara.fg1, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = hidara.fg0)
+    }
+}
+
+/** Pick a playlist (or make one) for [songs]. YouTube Music playlists show too when signed in. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val playlists by graph.library.playlists.collectAsState(emptyList())
+    var naming by remember { mutableStateOf(false) }
+
+    if (naming) {
+        NameDialog(
+            title = stringResource(R.string.new_playlist),
+            initial = "",
+            onDismiss = { naming = false },
+            onSave = { name ->
+                scope.launch {
+                    graph.library.createPlaylist(name, songs)
+                    toast.showSnackbar(context.getString(R.string.added_to, name))
+                }
+                naming = false
+                onDismiss()
+            },
+        )
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 8.dp)) {
+            Text(
+                stringResource(R.string.add_to_playlist), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0,
+                modifier = Modifier.padding(horizontal = PageGutter, vertical = 8.dp),
+            )
+            MenuRow(R.drawable.ph_plus, stringResource(R.string.new_playlist)) { naming = true }
+            for (playlist in playlists) {
+                MenuRow(R.drawable.ph_music_notes, playlist.name) {
+                    scope.launch {
+                        graph.library.addToPlaylist(playlist.id, songs)
+                        playlist.ytmId?.let { runCatching { graph.ytm.addToPlaylist(it, songs) } }
+                        toast.showSnackbar(context.getString(R.string.added_to, playlist.name))
+                    }
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = hidara.bg1,
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.playlist_name)) },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}

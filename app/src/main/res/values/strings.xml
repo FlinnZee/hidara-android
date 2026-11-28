@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">hidara</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="downloading">Downloading %1$s</string>
 
     <!-- Tabs -->
     <string name="tab_home">Home</string>
@@ -13,28 +15,50 @@
     <string name="title_library">library</string>
     <string name="title_wrapped">wrapped</string>
     <string name="title_settings">settings</string>
+    <string name="title_history">history</string>
+    <string name="title_equalizer">equalizer</string>
 
     <string name="open_settings">Settings</string>
     <string name="back">Back</string>
+    <string name="more">More</string>
+    <string name="kind_video">Video</string>
+    <string name="error_heading">That didn\'t load</string>
+    <string name="try_again">Try again</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="done">Done</string>
 
     <!-- Home -->
     <string name="home_empty_heading">Nothing played yet</string>
     <string name="home_empty_body">Play a few songs and hidara starts building mixes from what you like.</string>
     <string name="home_empty_action">Search music</string>
+    <string name="home_jump_back">Jump back in</string>
+    <string name="home_quick_picks">Quick picks</string>
 
     <!-- Search -->
     <string name="search_hint">Songs, artists, albums</string>
-    <string name="search_no_engine">Search needs the music engine. It arrives in the next build.</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_clear_recent">Clear</string>
+    <string name="search_forget">Forget %1$s</string>
+    <string name="search_nothing">Nothing matched \"%1$s\". Try fewer words, or check the spelling.</string>
+    <string name="search_top">Top result</string>
+    <string name="filter_all">All</string>
+    <string name="filter_songs">Songs</string>
+    <string name="filter_videos">Videos</string>
+    <string name="filter_albums">Albums</string>
+    <string name="filter_artists">Artists</string>
+    <string name="filter_playlists">Playlists</string>
+    <string name="clear_search">Clear search</string>
 
     <!-- Library -->
     <string name="shelf_playlists">Playlists</string>
-    <string name="shelf_songs">Songs</string>
+    <string name="shelf_songs">Liked</string>
     <string name="shelf_albums">Albums</string>
     <string name="shelf_artists">Artists</string>
     <string name="shelf_downloads">Downloads</string>
     <string name="shelf_device">On this phone</string>
     <string name="shelf_playlists_empty_heading">No playlists yet</string>
-    <string name="shelf_playlists_empty_body">Make one from any song\'s menu and it shows up here.</string>
+    <string name="shelf_playlists_empty_body">Make one with the button above, or from any song\'s menu.</string>
     <string name="shelf_songs_empty_heading">No liked songs yet</string>
     <string name="shelf_songs_empty_body">Tap the heart on a song you love.</string>
     <string name="shelf_albums_empty_heading">No saved albums yet</string>
@@ -45,14 +69,193 @@
     <string name="shelf_downloads_empty_body">Download songs to play them without a connection.</string>
     <string name="shelf_device_empty_heading">Music on this phone</string>
     <string name="shelf_device_empty_body">hidara can play the music files stored on this phone once you allow it.</string>
+    <string name="shelf_device_none">No music files found on this phone.</string>
+    <string name="allow_access">Allow access</string>
+    <string name="new_playlist">New playlist</string>
+    <string name="playlist_name">Playlist name</string>
+    <string name="liked_songs">Liked songs</string>
+    <string name="from_youtube_music">From YouTube Music</string>
+    <string name="songs_count">%1$d songs</string>
+    <string name="play_all">Play</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="history_open">History</string>
+    <string name="history_empty">Songs you play show up here.</string>
+    <string name="download_waiting">Waiting</string>
+    <string name="download_failed">Didn\'t download. Tap to try again.</string>
+
+    <!-- Song menu -->
+    <string name="play_next">Play next</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="like">Like</string>
+    <string name="unlike">Remove like</string>
+    <string name="download">Download</string>
+    <string name="remove_download">Remove download</string>
+    <string name="go_to_album">Go to album</string>
+    <string name="go_to_artist">Go to %1$s</string>
+    <string name="start_radio">Start radio</string>
+    <string name="share">Share</string>
+    <string name="remove_from_playlist">Remove from this playlist</string>
+    <string name="added_to_queue">Added to the queue</string>
+    <string name="playing_next">Plays next</string>
+    <string name="added_to">Added to %1$s</string>
+    <string name="liked_toast">Added to liked songs</string>
+    <string name="download_started">Downloading</string>
+
+    <!-- Album, artist, playlist -->
+    <string name="save_album">Save</string>
+    <string name="saved_album">Saved</string>
+    <string name="follow">Follow</string>
+    <string name="following">Following</string>
+    <string name="radio">Radio</string>
+    <string name="other_versions">Other versions</string>
+    <string name="subscribers">%1$s subscribers</string>
+    <string name="download_all">Download</string>
+    <string name="save_playlist">Save to library</string>
+    <string name="saved_playlist">Saved to your library</string>
+    <string name="rename">Rename</string>
+    <string name="delete_playlist">Delete playlist</string>
+    <string name="delete_playlist_confirm">Delete \"%1$s\"? The songs stay in your library.</string>
+    <string name="delete">Delete</string>
+    <string name="empty_playlist">This playlist is empty. Add songs from any song\'s menu.</string>
+    <string name="minutes_short">%1$d min</string>
+
+    <!-- Now Playing -->
+    <string name="playing_from">Playing from %1$s</string>
+    <string name="now_playing">Now playing</string>
+    <string name="close_player">Close player</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+    <string name="repeat">Repeat</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="queue">Up next</string>
+    <string name="sleep">Sleep</string>
+    <string name="sleep_in">Sleep in %1$s</string>
+    <string name="sleep_end_of_song">End of song</string>
+    <string name="sleep_off">Turn off timer</string>
+    <string name="sleep_title">Stop playing in</string>
+    <string name="queue_autoplay">Autoplay</string>
+    <string name="queue_autoplay_body">Songs in the spirit of what\'s playing, added as the queue runs out.</string>
+    <string name="queue_clear">Clear</string>
+    <string name="queue_empty">Nothing after this song.</string>
+    <string name="remove">Remove</string>
+    <string name="reorder">Drag to reorder</string>
+
+    <!-- Lyrics -->
+    <string name="lyrics_loading">Finding lyrics</string>
+    <string name="lyrics_none">No lyrics found for this song.</string>
+    <string name="lyrics_source">Lyrics from %1$s</string>
+    <string name="lyrics_sources">Lyrics source</string>
+    <string name="lyrics_lrclib">LRCLIB</string>
+    <string name="lyrics_lrclib_body">Timed, line by line</string>
+    <string name="lyrics_youtube">YouTube Music</string>
+    <string name="lyrics_youtube_body">Words only, from LyricFind</string>
+    <string name="lyrics_search_again">Search again</string>
+    <string name="lyrics_offset">Timing %1$s s</string>
+    <string name="lyrics_earlier">Earlier</string>
+    <string name="lyrics_later">Later</string>
+    <string name="lyrics_follow">Back to the sung line</string>
 
     <!-- Wrapped -->
     <string name="wrapped_empty_heading">Your year builds up as you listen</string>
     <string name="wrapped_empty_body">Every song you play here counts. Plays from hidara on your computer join in once both are signed in to the same YouTube Music account.</string>
+    <string name="wrapped_month">This month</string>
+    <string name="wrapped_year">This year</string>
+    <string name="wrapped_all">All time</string>
+    <string name="wrapped_minutes">minutes listened</string>
+    <string name="wrapped_plays">%1$d plays</string>
+    <string name="wrapped_top_song">Your most played</string>
+    <string name="wrapped_top_songs">Top songs</string>
+    <string name="wrapped_top_artists">Top artists</string>
+    <string name="wrapped_clock">When you listen</string>
+    <string name="wrapped_streak">%1$d days in a row</string>
+    <string name="wrapped_streak_body">Your longest run of listening every day.</string>
+    <string name="wrapped_elsewhere">%1$d of these plays happened on your other devices, counted through YouTube Music.</string>
+    <string name="wrapped_play_top">Play your top songs</string>
+    <string name="wrapped_peak">You listen most around %1$s.</string>
 
-    <!-- Settings › About -->
+    <!-- Settings -->
     <string name="about">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_made_by">Made by %1$s</string>
     <string name="about_for">for ZynTECH</string>
+    <string name="about_place">Made in Sri Lanka, for music lovers everywhere.</string>
+    <string name="about_licenses">Open-source software</string>
+    <string name="about_licenses_body">NewPipe Extractor (GPL-3.0), AndroidX Media3, Jetpack Compose and Room (Apache-2.0), OkHttp (Apache-2.0), Coil (Apache-2.0), Reorderable (Apache-2.0), Phosphor icons (MIT), Figtree and Unbounded fonts (SIL OFL 1.1). Lyrics from LRCLIB and YouTube Music.</string>
+    <string name="set_account">YouTube Music</string>
+    <string name="set_account_signed_out">Sign in to bring your likes and playlists, and to carry plays between hidara on this phone and on your computer.</string>
+    <string name="set_sign_in">Sign in with Google</string>
+    <string name="set_sign_out">Sign out</string>
+    <string name="set_sync_now">Sync now</string>
+    <string name="set_synced">Synced %1$s</string>
+    <string name="set_syncing">Syncing</string>
+    <string name="set_report_plays">Tell YouTube Music what I play</string>
+    <string name="set_report_plays_body">Plays here show in your YouTube Music history, and in hidara on your computer.</string>
+    <string name="set_count_elsewhere">Count plays from my other devices</string>
+    <string name="set_count_elsewhere_body">Songs played in YouTube Music or hidara elsewhere count toward Wrapped here.</string>
+    <string name="set_sync_likes">Keep likes in step</string>
+    <string name="set_sync_likes_body">Likes here go to YouTube Music, and its likes come here.</string>
+    <string name="set_playback">Playback</string>
+    <string name="set_quality_wifi">Quality on Wi-Fi</string>
+    <string name="set_quality_mobile">Quality on mobile data</string>
+    <string name="set_quality_download">Download quality</string>
+    <string name="quality_high">High</string>
+    <string name="quality_normal">Normal</string>
+    <string name="quality_saver">Data saver</string>
+    <string name="set_level">Level the volume</string>
+    <string name="set_level_body">Loud songs come down and quiet ones up, so the volume stays put.</string>
+    <string name="set_fade">Fade between songs</string>
+    <string name="set_fade_off">Off</string>
+    <string name="set_fade_seconds">%1$d s</string>
+    <string name="set_autoplay">Autoplay</string>
+    <string name="set_autoplay_body">When the queue runs out, keep playing songs like the last one.</string>
+    <string name="set_sound">Sound</string>
+    <string name="set_equalizer">Equalizer</string>
+    <string name="set_equalizer_body">Bands, presets, bass boost and stereo width.</string>
+    <string name="set_haptics">Feel the beat</string>
+    <string name="set_haptics_body">The phone taps along with the bass.</string>
+    <string name="set_pulse">Cover moves with the bass</string>
+    <string name="set_look">Look</string>
+    <string name="set_cover_colors">Colours from the cover</string>
+    <string name="set_cover_colors_body">Now Playing takes its colours from each song\'s artwork.</string>
+    <string name="set_pure_black">Pure black</string>
+    <string name="set_pure_black_body">A true black background, easier on OLED screens.</string>
+    <string name="set_lyrics">Lyrics</string>
+    <string name="set_lyrics_source">Look for lyrics first on</string>
+    <string name="lyrics_auto">Best available</string>
+    <string name="set_storage">Storage</string>
+    <string name="set_cache">Listening cache</string>
+    <string name="set_cache_body">%1$s of songs you\'ve heard, kept so replays cost no data.</string>
+    <string name="set_clear_cache">Clear</string>
+    <string name="eq_on">Equalizer on</string>
+    <string name="eq_presets">Presets</string>
+    <string name="eq_bass">Bass boost</string>
+    <string name="eq_widen">Stereo width</string>
+    <string name="eq_unavailable">This phone\'s equalizer shows up once a song has started playing.</string>
+    <string name="eq_hz">%1$d Hz</string>
+    <string name="eq_khz">%1$s kHz</string>
+
+    <!-- Sign in -->
+    <string name="signin_title">Sign in to YouTube Music</string>
+    <string name="signin_note">You sign in on Google\'s own page. hidara keeps the session on this phone, encrypted, and never sees your password.</string>
+    <string name="signin_done">Signed in as %1$s</string>
+    <string name="signin_failed">Google didn\'t finish signing in. Try again.</string>
+
+    <!-- First run -->
+    <string name="welcome_line">Music that looks like it sounds.</string>
+    <string name="welcome_body">Stream anything on YouTube Music, play the files on your phone, and keep it all in one queue. Free, no ads.</string>
+    <string name="welcome_next">Next</string>
+    <string name="welcome_maker">Meet the maker</string>
+    <string name="welcome_maker_body">hidara is made by NiMAA for ZynTECH, in Sri Lanka, for music lovers everywhere.</string>
+    <string name="welcome_permissions">Two things to allow</string>
+    <string name="welcome_notifications">Playback controls</string>
+    <string name="welcome_notifications_body">Shows what\'s playing in your notifications and on the lock screen.</string>
+    <string name="welcome_files">Music on this phone</string>
+    <string name="welcome_files_body">Lets hidara play the music files you already have.</string>
+    <string name="welcome_allow">Allow</string>
+    <string name="welcome_allowed">Allowed</string>
+    <string name="welcome_start">Start listening</string>
+    <string name="welcome_ytm">Already on YouTube Music? Sign in later in Settings to bring your likes and playlists.</string>
 </resources>

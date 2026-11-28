@@ -1,0 +1,110 @@
+package com.nimaa.hidara
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.nimaa.hidara.data.Library
+import com.nimaa.hidara.data.Settings
+import com.nimaa.hidara.data.account.AccountStore
+import com.nimaa.hidara.data.account.YtmSync
+import com.nimaa.hidara.data.download.Downloads
+import com.nimaa.hidara.data.db.HidaraDb
+import com.nimaa.hidara.data.innertube.InnerTube
+import com.nimaa.hidara.data.innertube.YouTubeMusic
+import com.nimaa.hidara.data.local.DeviceMusic
+import com.nimaa.hidara.data.lyrics.LyricsRepository
+import com.nimaa.hidara.data.stream.StreamResolver
+import com.nimaa.hidara.player.HidaraDataSourceFactory
+import com.nimaa.hidara.player.PlayerConnection
+import com.nimaa.hidara.player.QueueStore
+import com.nimaa.hidara.player.SavedQueue
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+
+class HidaraApp : Application(), SingletonImageLoader.Factory {
+    lateinit var graph: AppGraph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = AppGraph(this)
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.http })) }
+        .diskCache { DiskCache.Builder().directory(File(cacheDir, "images")).maxSizeBytes(200L * 1024 * 1024).build() }
+        .crossfade(true)
+        .build()
+}
+
+val Context.graph: AppGraph get() = (applicationContext as HidaraApp).graph
+
+/** The app's long-lived parts, made once and shared by the screens and the playback service. */
+@UnstableApi
+class AppGraph(private val app: Application) {
+    val scope = MainScope()
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    val settings = Settings(app, scope)
+    val db = HidaraDb.open(app)
+    val library = Library(db)
+    val account = AccountStore(app)
+    val innerTube = InnerTube(http, auth = { account.current })
+    val music = YouTubeMusic(innerTube)
+    val streams = StreamResolver(
+        http,
+        quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },
+        downloadQuality = { settings.prefs.value.downloadQuality },
+    )
+    val lyrics = LyricsRepository(http, music, db.lyrics())
+    val device = DeviceMusic(app)
+    val downloads = Downloads(app, library)
+    val ytm = YtmSync(scope, innerTube, music, account, library, settings)
+    val player = PlayerConnection(app)
+
+    /** Streamed audio already heard, so replays and seeking back cost no data. */
+    private val audioCache by lazy {
+        val mb = settings.prefs.value.cacheMb.toLong()
+        SimpleCache(File(app.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(mb * 1024 * 1024), StandaloneDatabaseProvider(app))
+    }
+
+    val dataSources by lazy { HidaraDataSourceFactory(app, http, audioCache, streams, downloads) }
+
+    fun audioCacheBytes(): Long = runCatching { audioCache.cacheSpace }.getOrDefault(0)
+
+    fun clearAudioCache() {
+        runCatching { audioCache.keys.toList().forEach { audioCache.removeResource(it) } }
+    }
+
+    /** Wi-Fi quality applies on any connection that isn't metered. */
+    private fun onWifi(): Boolean {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    suspend fun saveQueue(queue: SavedQueue) = settings.putRaw("queue", QueueStore.encode(queue))
+
+    suspend fun savedQueue(): SavedQueue? = settings.getRaw("queue")?.let(QueueStore::decode)
+
+    fun savedQueueBlocking(): SavedQueue? = runBlocking { savedQueue() }
+}

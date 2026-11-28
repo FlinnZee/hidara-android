@@ -1,12 +1,22 @@
 package com.nimaa.hidara.ui.shell
 
+import android.content.Intent
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -14,28 +24,60 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.nimaa.hidara.R
+import com.nimaa.hidara.graph
+import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.Nav
+import com.nimaa.hidara.ui.components.LocalToast
 import com.nimaa.hidara.ui.home.HomeScreen
+import com.nimaa.hidara.ui.library.HistoryScreen
 import com.nimaa.hidara.ui.library.LibraryScreen
+import com.nimaa.hidara.ui.onboarding.Welcome
+import com.nimaa.hidara.ui.pages.AlbumScreen
+import com.nimaa.hidara.ui.pages.ArtistScreen
+import com.nimaa.hidara.ui.pages.LocalPlaylistScreen
+import com.nimaa.hidara.ui.pages.PlaylistScreen
+import com.nimaa.hidara.ui.player.MiniPlayer
+import com.nimaa.hidara.ui.player.NowPlaying
 import com.nimaa.hidara.ui.search.SearchScreen
+import com.nimaa.hidara.ui.settings.EqualizerScreen
 import com.nimaa.hidara.ui.settings.SettingsScreen
+import com.nimaa.hidara.ui.settings.SignInScreen
 import com.nimaa.hidara.ui.theme.Motion
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.wrapped.WrappedScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 enum class Tab(
     val route: String,
@@ -49,67 +91,150 @@ enum class Tab(
     Wrapped("wrapped", R.string.tab_wrapped, R.drawable.ph_sparkle, R.drawable.ph_sparkle_fill),
 }
 
-private const val SETTINGS = "settings"
+/** Links and taps from outside the app (the notification, a shared YouTube link). */
+val Incoming = MutableStateFlow<Intent?>(null)
 
-/** Tabs at the bottom, pages above; Settings opens over the tabs from Home. */
+/** Tabs at the bottom, pages above, the mini player between; Now Playing slides over it all. */
 @Composable
 fun HidaraShell(navController: NavHostController = rememberNavController()) {
+    val graph = LocalContext.current.graph
+    val ready by graph.settings.ready.collectAsState()
+    val prefs by graph.settings.prefs.collectAsState()
+    if (!ready) return
+    if (!prefs.onboarded) {
+        Welcome(onDone = {})
+        return
+    }
+
+    val toast = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val current by graph.player.current.collectAsState()
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val onTab = Tab.entries.any { it.route == route }
+    val nav = remember(navController) { Nav(navController) { playerOpen = true } }
 
-    Scaffold(
-        containerColor = hidara.bg0,
-        contentWindowInsets = WindowInsets(0.dp),
-        bottomBar = { if (onTab) TabBar(current = route, onSelect = navController::openTab) },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Tab.Home.route,
-            modifier = Modifier.padding(padding),
-            enterTransition = { fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) },
-            exitTransition = { fadeOut(tween(Motion.SHORT)) },
-        ) {
-            composable(Tab.Home.route) {
-                HomeScreen(
-                    onSearch = { navController.openTab(Tab.Search) },
-                    onSettings = { navController.navigate(SETTINGS) },
-                )
+    LaunchedEffect(Unit) {
+        graph.player.connect()
+        graph.ytm.syncSoon()
+    }
+    // A focused text field below would keep its keyboard and handles over Now Playing
+    val focus = LocalFocusManager.current
+    LaunchedEffect(playerOpen) { if (playerOpen) focus.clearFocus(force = true) }
+    // A song or page handed to hidara from outside
+    val incoming by Incoming.collectAsState()
+    LaunchedEffect(incoming) {
+        val intent = incoming ?: return@LaunchedEffect
+        Incoming.value = null
+        if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_PLAYER, false)) {
+            playerOpen = true
+            return@LaunchedEffect
+        }
+        val text = intent.dataString ?: intent.getStringExtra(Intent.EXTRA_TEXT) ?: return@LaunchedEffect
+        val url = Regex("""https?://\S+""").find(text)?.value ?: return@LaunchedEffect
+        openLink(Uri.parse(url), nav) { videoId ->
+            scope.launch {
+                runCatching { graph.music.song(videoId) }.getOrNull()?.let {
+                    graph.player.play(listOf(it))
+                    playerOpen = true
+                }
             }
-            composable(Tab.Search.route) { SearchScreen() }
-            composable(Tab.Library.route) { LibraryScreen() }
-            composable(Tab.Wrapped.route) { WrappedScreen() }
-            composable(SETTINGS) { SettingsScreen(onBack = navController::popBackStack) }
+        }
+    }
+
+    fun openTab(target: Tab) {
+        tab = target
+        navController.navigate(target.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    CompositionLocalProvider(LocalNav provides nav, LocalToast provides toast) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = hidara.bg0,
+                contentWindowInsets = WindowInsets(0.dp),
+                snackbarHost = { SnackbarHost(toast) },
+                bottomBar = {
+                    if (route != "signin") {
+                        // Lists fade out under the floating player instead of showing around its edges
+                        Column(
+                            Modifier.background(
+                                Brush.verticalGradient(0f to Color.Transparent, 0.3f to hidara.bg0.copy(alpha = 0.92f), 1f to hidara.bg0),
+                            ),
+                        ) {
+                            current?.let { song ->
+                                MiniPlayer(song, onOpen = { playerOpen = true })
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            TabBar(current = Tab.entries.firstOrNull { it.route == route } ?: tab, onSelect = ::openTab)
+                        }
+                    }
+                },
+            ) { padding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = Tab.Home.route,
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) },
+                    exitTransition = { fadeOut(tween(Motion.SHORT)) },
+                ) {
+                    composable(Tab.Home.route) { HomeScreen(onSearch = { openTab(Tab.Search) }, contentPadding = padding) }
+                    composable(Tab.Search.route) { SearchScreen(padding) }
+                    composable(Tab.Library.route) { LibraryScreen(padding) }
+                    composable(Tab.Wrapped.route) { WrappedScreen(padding) }
+                    composable("album/{id}") { AlbumScreen(it.arguments?.getString("id").orEmpty(), padding) }
+                    composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id").orEmpty(), padding) }
+                    composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id").orEmpty(), padding) }
+                    composable("local/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
+                        LocalPlaylistScreen(it.arguments?.getLong("id") ?: 0, padding)
+                    }
+                    composable("history") { HistoryScreen(padding) }
+                    composable("settings") { SettingsScreen(padding) }
+                    composable("equalizer") { EqualizerScreen(padding) }
+                    composable("signin") { Box(Modifier.padding(padding)) { SignInScreen() } }
+                }
+            }
+            AnimatedVisibility(
+                visible = playerOpen && current != null,
+                enter = slideInVertically(tween(Motion.LONG, easing = Motion.easeOut)) { it / 3 } + fadeIn(tween(Motion.MEDIUM)),
+                exit = slideOutVertically(tween(Motion.MEDIUM)) { it / 3 } + fadeOut(tween(Motion.SHORT)),
+            ) {
+                current?.let { NowPlaying(it, onClose = { playerOpen = false }) }
+            }
         }
     }
 }
 
-/** Switch tabs the usual Android way: one copy of each, state kept per tab. */
-private fun NavHostController.openTab(tab: Tab) {
-    navigate(tab.route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+/** music.youtube.com and youtube.com links: songs play, albums, artists and playlists open. */
+private fun openLink(uri: Uri, nav: Nav, play: (String) -> Unit) {
+    val host = uri.host.orEmpty()
+    val path = uri.path.orEmpty()
+    val list = uri.getQueryParameter("list")
+    val video = uri.getQueryParameter("v") ?: if (host == "youtu.be") path.trim('/') else null
+    when {
+        !video.isNullOrBlank() -> play(video)
+        path.startsWith("/playlist") && list != null -> nav.playlist(list)
+        path.startsWith("/browse/MPREb") -> nav.album(path.removePrefix("/browse/"))
+        path.startsWith("/channel/") -> nav.artist(path.removePrefix("/channel/"))
     }
 }
 
 /** The selected tab sits on a white pill that grows out of its icon. */
 @Composable
-private fun TabBar(current: String?, onSelect: (Tab) -> Unit) {
+private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
     Column {
         HorizontalDivider(thickness = Dp.Hairline, color = hidara.line)
         NavigationBar(containerColor = hidara.bg0, tonalElevation = 0.dp) {
             Tab.entries.forEach { tab ->
-                val selected = current == tab.route
+                val selected = current == tab
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onSelect(tab) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(if (selected) tab.selectedIcon else tab.icon),
-                            contentDescription = null,
-                        )
-                    },
+                    icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
                     label = { Text(stringResource(tab.label)) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = hidara.bg0,
