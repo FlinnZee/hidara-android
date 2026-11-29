@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /**
  * What the playback service shares with the screens beyond play/pause and the
  * queue (which travel through the media session): where playback came from,
- * the sleep timer, the beat, the equalizer's bands. The service and the UI
- * live in the same process, so a few state flows are all it takes.
+ * the sleep timer, the beat, problems. The service and the UI live in the
+ * same process, so a few state flows are all it takes.
  */
 object PlayerHub {
     /** "Playing from …" line for Now Playing, e.g. an album or playlist name. */
@@ -24,16 +24,9 @@ object PlayerHub {
     /** A plain-words problem with playback, shown until the next song starts. */
     val problem = MutableStateFlow<String?>(null)
 
-    /** The equalizer this phone offers, once a song has opened an audio session. */
-    val equalizer = MutableStateFlow<EqualizerInfo?>(null)
+    /** The problem is YouTube's bot check and connecting YouTube Music may get past it. */
+    val problemNeedsAccount = MutableStateFlow(false)
 
     /** How loud the current song is next to YouTube's target, as applied (dB), for Settings. */
     val levelling = MutableStateFlow<Float?>(null)
 }
-
-data class EqualizerInfo(
-    val bandsHz: List<Int>,
-    val minMb: Int,
-    val maxMb: Int,
-    val presets: List<String>,
-)

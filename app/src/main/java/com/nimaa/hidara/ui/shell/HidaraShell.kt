@@ -24,8 +24,12 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.nimaa.hidara.player.PlayerHub
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -70,7 +74,7 @@ import com.nimaa.hidara.ui.pages.PlaylistScreen
 import com.nimaa.hidara.ui.player.MiniPlayer
 import com.nimaa.hidara.ui.player.NowPlaying
 import com.nimaa.hidara.ui.search.SearchScreen
-import com.nimaa.hidara.ui.settings.EqualizerScreen
+import com.nimaa.hidara.ui.settings.EffectsScreen
 import com.nimaa.hidara.ui.settings.SettingsScreen
 import com.nimaa.hidara.ui.settings.SignInScreen
 import com.nimaa.hidara.ui.theme.Motion
@@ -122,6 +126,22 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     // A focused text field below would keep its keyboard and handles over Now Playing
     val focus = LocalFocusManager.current
     LaunchedEffect(playerOpen) { if (playerOpen) focus.clearFocus(force = true) }
+    // A playback problem while Now Playing is closed: say it, and offer the account when that can help
+    val problem by PlayerHub.problem.collectAsState()
+    val needsAccount by PlayerHub.problemNeedsAccount.collectAsState()
+    val connect = stringResource(R.string.connect_ytm)
+    LaunchedEffect(problem, needsAccount) {
+        val text = problem ?: return@LaunchedEffect
+        if (playerOpen) return@LaunchedEffect
+        val result = toast.showSnackbar(
+            message = text,
+            actionLabel = if (needsAccount) connect else null,
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) nav.signIn()
+    }
+
     // A song or page handed to hidara from outside
     val incoming by Incoming.collectAsState()
     LaunchedEffect(incoming) {
@@ -157,7 +177,18 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
             Scaffold(
                 containerColor = hidara.bg0,
                 contentWindowInsets = WindowInsets(0.dp),
-                snackbarHost = { SnackbarHost(toast) },
+                snackbarHost = {
+                    SnackbarHost(toast) { data ->
+                        Snackbar(
+                            data,
+                            actionOnNewLine = data.visuals.message.length > 60,
+                            containerColor = hidara.bg2,
+                            contentColor = hidara.fg0,
+                            actionColor = hidara.accent,
+                            dismissActionContentColor = hidara.fg1,
+                        )
+                    }
+                },
                 bottomBar = {
                     if (route != "signin") {
                         // Lists fade out under the floating player instead of showing around its edges
@@ -194,7 +225,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                     }
                     composable("history") { HistoryScreen(padding) }
                     composable("settings") { SettingsScreen(padding) }
-                    composable("equalizer") { EqualizerScreen(padding) }
+                    composable("effects") { EffectsScreen(padding) }
                     composable("signin") { Box(Modifier.padding(padding)) { SignInScreen() } }
                 }
             }

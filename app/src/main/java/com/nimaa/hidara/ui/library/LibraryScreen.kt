@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -193,12 +194,12 @@ private fun LazyListScope.playlists() {
             Tile(stringResource(R.string.new_playlist), null, null, R.drawable.ph_plus) { naming = true }
             Tile(
                 stringResource(R.string.liked_songs),
-                stringResource(R.string.songs_count, liked.size),
+                pluralStringResource(R.plurals.songs_count, liked.size, liked.size),
                 null, R.drawable.ph_heart_fill,
             ) { graph.player.play(liked, source = null) }
             Tile(stringResource(R.string.history_open), null, null, R.drawable.ph_clock_counter_clockwise) { nav.history() }
             for (p in playlists) {
-                Tile(p.name, stringResource(R.string.songs_count, p.count), p.thumbnail, null) { nav.localPlaylist(p.id) }
+                Tile(p.name, pluralStringResource(R.plurals.songs_count, p.count, p.count), p.thumbnail, null) { nav.localPlaylist(p.id) }
             }
             if (ytm.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -262,8 +263,15 @@ private fun LazyListScope.downloads(onMore: (Song) -> Unit) {
         val rows by graph.downloads.all.collectAsState(null)
         val done by graph.downloads.songs.collectAsState(emptyList())
         val list = rows ?: return@item
+        val note = @Composable {
+            Text(
+                stringResource(R.string.downloads_private), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+                modifier = Modifier.padding(horizontal = PageGutter, vertical = 8.dp),
+            )
+        }
         if (list.isEmpty()) {
             Empty(Shelf.Downloads)
+            note()
             return@item
         }
         val songs = remember(list) { mutableStateOf(emptyMap<String, Song>()) }
@@ -271,6 +279,7 @@ private fun LazyListScope.downloads(onMore: (Song) -> Unit) {
             songs.value = graph.db.songs().getAll(list.map { it.songId }).associate { it.id to it.toSong() }
         }
         Column {
+            note()
             if (done.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = PageGutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryPill(stringResource(R.string.play_all), { graph.player.play(done, source = null) })

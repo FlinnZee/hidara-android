@@ -12,6 +12,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -32,6 +33,7 @@ import com.nimaa.hidara.data.Prefs
 import com.nimaa.hidara.data.innertube.at
 import com.nimaa.hidara.data.innertube.str
 import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.data.stream.BotCheckException
 import com.nimaa.hidara.data.stream.StreamUnavailableException
 import com.nimaa.hidara.graph
 import java.util.concurrent.ConcurrentHashMap
@@ -58,6 +60,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private val tap = BeatTap()
+    private val fx = FxProcessor()
     private var effects: AudioEffects? = null
 
     /** The song being listened to and how much of it has been heard. */
@@ -81,7 +84,7 @@ class PlaybackService : MediaSessionService() {
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(TeeAudioProcessor(tap)))
+                    .setAudioProcessors(arrayOf(fx, TeeAudioProcessor(tap)))
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
@@ -95,6 +98,10 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
+        // Audio only: a fallback stream can be a music video file, and its picture is never shown
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -110,7 +117,7 @@ class PlaybackService : MediaSessionService() {
         )
 
         scope.launch { restoreQueue() }
-        scope.launch { graph.settings.prefs.collectLatest { effects?.apply(it) } }
+        scope.launch { graph.settings.prefs.collectLatest(::applyEffects) }
         scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
         scope.launch { tick() }
         scope.launch { beats() }
@@ -162,6 +169,7 @@ class PlaybackService : MediaSessionService() {
             heardMs = 0
             startPosition = player.currentPosition
             PlayerHub.problem.value = null
+            PlayerHub.problemNeedsAccount.value = false
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) retriedFor = null
             if (PlayerHub.sleepAtSongEnd.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 PlayerHub.sleepAtSongEnd.value = false
@@ -187,7 +195,6 @@ class PlaybackService : MediaSessionService() {
             effects?.release()
             effects = AudioEffects(audioSessionId).also {
                 it.apply(prefs)
-                PlayerHub.equalizer.value = it.info
                 applyVolume()
             }
         }
@@ -206,6 +213,15 @@ class PlaybackService : MediaSessionService() {
                 player.play()
                 return
             }
+            // YouTube's bot check: every route was tried; skipping on would fail the same way
+            cause.firstOrNull { it is BotCheckException }?.let { bot ->
+                bot as BotCheckException
+                PlayerHub.problem.value = bot.message
+                PlayerHub.problemNeedsAccount.value = !bot.signedIn
+                player.pause()
+                return
+            }
+            PlayerHub.problemNeedsAccount.value = false
             PlayerHub.problem.value = when {
                 cause.any { it is StreamUnavailableException } -> cause.first { it is StreamUnavailableException }.message
                 cause.any { it is HttpDataSource.HttpDataSourceException } -> "No connection. Downloaded songs still play."
@@ -260,6 +276,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
         applyVolume()
+    }
+
+    /** The sound effects: hidara's own chain, Sonic's speed and pitch, Android's widening. */
+    private fun applyEffects(p: Prefs) {
+        val settings = if (p.fxOn) FxSettings.decode(p.fx) else FxSettings.FLAT
+        fx.settings = settings
+        player.playbackParameters = PlaybackParameters(settings.playbackSpeed, settings.playbackPitch)
+        effects?.apply(p)
     }
 
     private fun applyVolume() {

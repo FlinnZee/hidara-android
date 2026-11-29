@@ -16,7 +16,7 @@
     <string name="title_wrapped">wrapped</string>
     <string name="title_settings">settings</string>
     <string name="title_history">history</string>
-    <string name="title_equalizer">equalizer</string>
+    <string name="title_effects">sound</string>
 
     <string name="open_settings">Settings</string>
     <string name="back">Back</string>
@@ -75,7 +75,10 @@
     <string name="playlist_name">Playlist name</string>
     <string name="liked_songs">Liked songs</string>
     <string name="from_youtube_music">From YouTube Music</string>
-    <string name="songs_count">%1$d songs</string>
+    <plurals name="songs_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
     <string name="play_all">Play</string>
     <string name="shuffle">Shuffle</string>
     <string name="history_open">History</string>
@@ -212,8 +215,8 @@
     <string name="set_autoplay">Autoplay</string>
     <string name="set_autoplay_body">When the queue runs out, keep playing songs like the last one.</string>
     <string name="set_sound">Sound</string>
-    <string name="set_equalizer">Equalizer</string>
-    <string name="set_equalizer_body">Bands, presets, bass boost and stereo width.</string>
+    <string name="set_equalizer">Sound effects</string>
+    <string name="set_equalizer_body">Slowed + reverb, nightcore, equalizer, bass, pitch and more, as on desktop.</string>
     <string name="set_haptics">Feel the beat</string>
     <string name="set_haptics_body">The phone taps along with the bass.</string>
     <string name="set_pulse">Cover moves with the bass</string>
@@ -229,13 +232,34 @@
     <string name="set_cache">Listening cache</string>
     <string name="set_cache_body">%1$s of songs you\'ve heard, kept so replays cost no data.</string>
     <string name="set_clear_cache">Clear</string>
-    <string name="eq_on">Equalizer on</string>
-    <string name="eq_presets">Presets</string>
-    <string name="eq_bass">Bass boost</string>
-    <string name="eq_widen">Stereo width</string>
-    <string name="eq_unavailable">This phone\'s equalizer shows up once a song has started playing.</string>
-    <string name="eq_hz">%1$d Hz</string>
-    <string name="eq_khz">%1$s kHz</string>
+    <string name="set_downloads">Downloads</string>
+    <plurals name="set_downloads_body">
+        <item quantity="one">%1$s in %2$d song. It stays inside hidara: other apps and file managers can\'t see it, it plays here even offline, and uninstalling hidara removes it.</item>
+        <item quantity="other">%1$s in %2$d songs. They stay inside hidara: other apps and file managers can\'t see them, they play here even offline, and uninstalling hidara removes them.</item>
+    </plurals>
+    <string name="set_downloads_clear">Remove all</string>
+    <string name="set_downloads_confirm">Remove all %1$d downloaded songs from this phone? You can download them again later.</string>
+    <string name="downloads_private">Downloads stay inside hidara and play here offline. Other apps and file managers can\'t see them; uninstalling hidara removes them.</string>
+    <string name="connect_ytm">Connect YouTube Music</string>
+    <string name="fx_on">Sound effects on</string>
+    <string name="fx_reset">Reset to flat</string>
+    <string name="fx_presets">Presets</string>
+    <string name="fx_equalizer">Equalizer</string>
+    <string name="fx_rate">Slowed / sped up</string>
+    <string name="fx_rate_value">%1$s×</string>
+    <string name="fx_speed">Speed</string>
+    <string name="fx_speed_value">%1$s×, same pitch</string>
+    <string name="fx_pitch">Pitch</string>
+    <string name="fx_pitch_value">%1$s semitones</string>
+    <string name="fx_reverb">Reverb</string>
+    <string name="fx_bass">Bass boost</string>
+    <string name="fx_bass_value">+%1$s dB</string>
+    <string name="fx_drive">Drive</string>
+    <string name="fx_widen">Stereo width</string>
+    <string name="fx_percent">%1$d%%</string>
+    <string name="fx_chip">Effects</string>
+    <string name="eq_hz">%1$d</string>
+    <string name="eq_khz">%1$sk</string>
 
     <!-- Sign in -->
     <string name="signin_title">Sign in to YouTube Music</string>

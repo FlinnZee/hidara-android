@@ -46,7 +46,8 @@ const ICONS = [
   'ClockCounterClockwise',
   'PencilSimple',
   'BookmarkSimple',
-  'Folder'
+  'Folder',
+  'Equalizer'
 ]
 const WEIGHTS = { regular: '', fill: '_fill' }
 

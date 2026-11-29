@@ -36,12 +36,12 @@ data class Prefs(
     val ytmReportPlays: Boolean = true,
     val ytmCountElsewhere: Boolean = true,
     val ytmSyncLikes: Boolean = true,
-    val eqEnabled: Boolean = false,
-    /** Band levels in millibels, comma separated; empty means flat. */
-    val eqBands: String = "",
-    val eqPreset: String = "Flat",
-    /** 0..100 */
-    val bassBoost: Int = 0,
+    /** The sound effects (equalizer, slowed, reverb...), as on desktop. */
+    val fxOn: Boolean = false,
+    /** A preset's name, or "Custom" once a control was moved. */
+    val fxPreset: String = "Flat",
+    /** FxSettings.encode() */
+    val fx: String = "",
     /** Stereo widening, 0..100 */
     val widen: Int = 0,
     val onboarded: Boolean = false,
@@ -64,10 +64,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val ytmReportPlays = booleanPreferencesKey("ytm_report_plays")
         val ytmCountElsewhere = booleanPreferencesKey("ytm_count_elsewhere")
         val ytmSyncLikes = booleanPreferencesKey("ytm_sync_likes")
-        val eqEnabled = booleanPreferencesKey("eq_enabled")
-        val eqBands = stringPreferencesKey("eq_bands")
-        val eqPreset = stringPreferencesKey("eq_preset")
-        val bassBoost = intPreferencesKey("bass_boost")
+        val fxOn = booleanPreferencesKey("fx_on")
+        val fxPreset = stringPreferencesKey("fx_preset")
+        val fx = stringPreferencesKey("fx")
         val widen = intPreferencesKey("widen")
         val onboarded = booleanPreferencesKey("onboarded")
         val cacheMb = intPreferencesKey("cache_mb")
@@ -93,10 +92,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             ytmReportPlays = p[K.ytmReportPlays] ?: d.ytmReportPlays,
             ytmCountElsewhere = p[K.ytmCountElsewhere] ?: d.ytmCountElsewhere,
             ytmSyncLikes = p[K.ytmSyncLikes] ?: d.ytmSyncLikes,
-            eqEnabled = p[K.eqEnabled] ?: d.eqEnabled,
-            eqBands = p[K.eqBands] ?: d.eqBands,
-            eqPreset = p[K.eqPreset] ?: d.eqPreset,
-            bassBoost = p[K.bassBoost] ?: d.bassBoost,
+            fxOn = p[K.fxOn] ?: d.fxOn,
+            fxPreset = p[K.fxPreset] ?: d.fxPreset,
+            fx = p[K.fx] ?: d.fx,
             widen = p[K.widen] ?: d.widen,
             onboarded = p[K.onboarded] ?: d.onboarded,
             cacheMb = p[K.cacheMb] ?: d.cacheMb,
@@ -133,10 +131,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.ytmReportPlays] = next.ytmReportPlays
                 p[K.ytmCountElsewhere] = next.ytmCountElsewhere
                 p[K.ytmSyncLikes] = next.ytmSyncLikes
-                p[K.eqEnabled] = next.eqEnabled
-                p[K.eqBands] = next.eqBands
-                p[K.eqPreset] = next.eqPreset
-                p[K.bassBoost] = next.bassBoost
+                p[K.fxOn] = next.fxOn
+                p[K.fxPreset] = next.fxPreset
+                p[K.fx] = next.fx
                 p[K.widen] = next.widen
                 p[K.onboarded] = next.onboarded
                 p[K.cacheMb] = next.cacheMb

@@ -54,8 +54,15 @@ class HidaraDataSourceFactory(
                     return local.open(dataSpec.withUri(Uri.fromFile(file)))
                 }
                 val stream = resolver.resolveBlocking(id)
+                android.util.Log.i("hidara", "stream $id via ${stream.via} (${stream.mimeType}, ${stream.bitrate} kbps)")
                 active = remote
-                return remote.open(dataSpec.buildUpon().setUri(stream.url).setKey("yt:$id").build())
+                return remote.open(
+                    dataSpec.buildUpon()
+                        .setUri(stream.url)
+                        .setKey("yt:$id")
+                        .setHttpRequestHeaders(dataSpec.httpRequestHeaders + stream.headers)
+                        .build(),
+                )
             }
             active = local
             return local.open(dataSpec)

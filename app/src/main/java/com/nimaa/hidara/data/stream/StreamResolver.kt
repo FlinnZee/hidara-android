@@ -1,26 +1,42 @@
 package com.nimaa.hidara.data.stream
 
+import com.nimaa.hidara.data.innertube.YtmAuth
+import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
-import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
 /** NewPipeExtractor's network access, done with the app's OkHttp client. */
 class NewPipeDownloader(private val client: OkHttpClient) : Downloader() {
-    override fun execute(request: Request): Response {
+    override fun execute(request: org.schabi.newpipe.extractor.downloader.Request): Response {
         val body = request.dataToSend()?.toRequestBody()
             ?: if (request.httpMethod() == "POST") ByteArray(0).toRequestBody() else null
-        val builder = okhttp3.Request.Builder()
+        val builder = Request.Builder()
             .url(request.url())
             .method(request.httpMethod(), body)
             .header("User-Agent", USER_AGENT)
@@ -45,7 +61,7 @@ class NewPipeDownloader(private val client: OkHttpClient) : Downloader() {
     }
 }
 
-/** A playable audio URL for one song, and when YouTube stops honouring it. */
+/** A playable audio URL for one song, the headers to fetch it with, and when YouTube stops honouring it. */
 data class ResolvedStream(
     val videoId: String,
     val url: String,
@@ -53,23 +69,57 @@ data class ResolvedStream(
     val bitrate: Int,
     val expiresAt: Long,
     val durationMs: Long,
+    /** Extra request headers the stream needs (the client's own User-Agent). */
+    val headers: Map<String, String> = emptyMap(),
+    /** Which route got it, for logs and tests. */
+    val via: String = "newpipe",
 )
 
 enum class StreamQuality { High, Normal, DataSaver }
 
-class StreamUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class StreamUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
- * Turns a YouTube video id into an audio stream URL with NewPipeExtractor,
- * which handles YouTube's signature and throttling ciphers. URLs are cached
- * until shortly before they expire.
+ * YouTube's "Sign in to confirm you're not a bot", after every route was
+ * tried. It happens a lot on VPNs and datacenter addresses. The message says
+ * what helps, in the same words as the desktop app.
+ */
+class BotCheckException(val signedIn: Boolean) : StreamUnavailableException(
+    if (signedIn) {
+        "YouTube wants this connection to prove it isn't a bot, even with your account. That happens a lot on VPNs: " +
+            "let hidara skip the VPN (split tunneling) or switch servers."
+    } else {
+        "YouTube wants this connection to prove it isn't a bot, which happens a lot on VPNs. Let hidara skip the VPN " +
+            "(split tunneling) or switch servers, or connect your YouTube Music account."
+    },
+)
+
+/**
+ * Turns a YouTube video id into an audio stream URL.
+ *
+ * The usual route is NewPipeExtractor, which handles YouTube's ciphers. When
+ * YouTube answers with its bot check (common on VPNs), the same ladder as the
+ * desktop app's: other YouTube apps' clients are asked instead (with the
+ * account's cookies first when signed in), and each candidate URL must serve
+ * real bytes before it's used. Whatever gets through is tried first for the
+ * next 30 minutes; when nothing does, songs fail straight away for 5 minutes
+ * rather than walking the whole ladder each time.
  */
 class StreamResolver(
-    client: OkHttpClient,
+    private val client: OkHttpClient,
     private val quality: () -> StreamQuality = { StreamQuality.High },
     private val downloadQuality: () -> StreamQuality = { StreamQuality.High },
+    private val auth: () -> YtmAuth? = { null },
 ) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** For tests and debug builds: replaces the NewPipe route (null result = the usual route), e.g. to simulate a bot check. */
+    internal var newPipeRoute: ((String, StreamQuality) -> ResolvedStream?)? = null
+
+    @Volatile private var winner: Route? = null
+    @Volatile private var winnerAt = 0L
+    @Volatile private var allFailedAt = 0L
 
     init {
         initNewPipe(client)
@@ -91,47 +141,264 @@ class StreamResolver(
     /** A fresh URL at the download quality; not cached, downloads ask once. */
     fun resolveForDownload(videoId: String): ResolvedStream = extract(videoId, downloadQuality())
 
-    private fun extract(videoId: String, quality: StreamQuality): ResolvedStream {
-        val info = try {
-            StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-        } catch (e: Exception) {
-            throw StreamUnavailableException("Couldn't get this song from YouTube: ${e.message}", e)
+    suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) { resolveBlocking(videoId) }
+
+    // The ladder
+
+    enum class Route { NewPipe, Account, IosProducer, Android, TvSimply, WebMusic }
+
+    private fun routes(): List<Route> {
+        val signedIn = auth() != null
+        val ladder = buildList {
+            add(Route.NewPipe)
+            if (signedIn) add(Route.Account)
+            add(Route.IosProducer)
+            add(Route.Android)
+            add(Route.TvSimply)
+            add(Route.WebMusic)
         }
-        val stream = pick(info.audioStreams.filter { it.isUrl && it.content.isNotBlank() }, quality)
-            ?: throw StreamUnavailableException("YouTube offered no audio for this song")
+        val sticky = winner?.takeIf { System.currentTimeMillis() - winnerAt < STICKY_MS }
+        return if (sticky != null) listOf(sticky) + (ladder - sticky) else ladder
+    }
+
+    private fun extract(videoId: String, quality: StreamQuality): ResolvedStream {
+        val signedIn = auth() != null
+        if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) throw BotCheckException(signedIn)
+        var botCheck = false
+        var last: Exception? = null
+        for (route in routes()) {
+            try {
+                val stream = attempt(route, videoId, quality)
+                if (route != Route.NewPipe) probe(stream)
+                // Timed from the first win, so after 30 minutes the usual route gets its turn again
+                val won = route.takeIf { it != Route.NewPipe }
+                if (won != winner) {
+                    winner = won
+                    winnerAt = System.currentTimeMillis()
+                }
+                allFailedAt = 0
+                return stream
+            } catch (e: Exception) {
+                last = e
+                val bot = isBotCheck(e)
+                botCheck = botCheck || bot
+                // A song that's private, removed or region-locked won't play by any other route either
+                if (route == Route.NewPipe && !bot && e is ContentNotAvailableException) {
+                    throw StreamUnavailableException("This song isn't available on YouTube: ${e.message}", e)
+                }
+            }
+        }
+        if (botCheck) {
+            allFailedAt = System.currentTimeMillis()
+            throw BotCheckException(signedIn)
+        }
+        throw StreamUnavailableException("Couldn't get this song from YouTube: ${last?.message}", last)
+    }
+
+    /** For tests: one route on its own, checked the same way the ladder checks it. */
+    internal fun viaRoute(route: Route, videoId: String): ResolvedStream =
+        attempt(route, videoId, quality()).also { if (route != Route.NewPipe) probe(it) }
+
+    private fun isBotCheck(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+        it is SignInConfirmNotBotException || it is BotWall ||
+            (it.message?.contains("not a bot", ignoreCase = true) == true)
+    }
+
+    private fun attempt(route: Route, videoId: String, quality: StreamQuality): ResolvedStream = when (route) {
+        Route.NewPipe -> newPipeRoute?.invoke(videoId, quality) ?: newPipe(videoId, quality)
+        Route.Account -> innerTube(WEB_MUSIC, videoId, quality, auth())
+        Route.IosProducer -> innerTube(IOS_PRODUCER, videoId, quality, null)
+        Route.Android -> innerTube(ANDROID, videoId, quality, null)
+        Route.TvSimply -> innerTube(TV_SIMPLY, videoId, quality, null)
+        Route.WebMusic -> innerTube(WEB_MUSIC, videoId, quality, null)
+    }
+
+    private fun newPipe(videoId: String, quality: StreamQuality): ResolvedStream {
+        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+        val streams = info.audioStreams.filter { it.isUrl && it.content.isNotBlank() }
+        val original = streams.filter { it.audioTrackType == null || it.audioTrackType?.name == "ORIGINAL" }.ifEmpty { streams }
+        val byRate = original.sortedBy { kbps(it) }
+        val stream = pick(byRate, quality) { kbps(it) } ?: throw StreamUnavailableException("YouTube offered no audio for this song")
         val url = stream.content
-        val expire = EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
-            ?: (System.currentTimeMillis() + 5 * 3600_000L)
         return ResolvedStream(
             videoId = videoId,
             url = url,
             mimeType = stream.format?.mimeType ?: "audio/webm",
             bitrate = kbps(stream),
-            expiresAt = expire,
+            expiresAt = expiry(url),
             durationMs = info.duration * 1000,
         )
-    }
-
-    suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) { resolveBlocking(videoId) }
-
-    private fun pick(streams: List<AudioStream>, quality: StreamQuality): AudioStream? {
-        // Prefer the original-language track over dubbed ones, then sort by bitrate
-        val original = streams.filter { it.audioTrackType == null || it.audioTrackType?.name == "ORIGINAL" }.ifEmpty { streams }
-        val byRate = original.sortedBy { kbps(it) }
-        return when (quality) {
-            StreamQuality.High -> byRate.lastOrNull()
-            StreamQuality.Normal -> byRate.lastOrNull { kbps(it) <= 140 } ?: byRate.firstOrNull()
-            StreamQuality.DataSaver -> byRate.firstOrNull()
-        }
     }
 
     /** NewPipe gives the average in kbit/s and the nominal rate in bit/s. */
     private fun kbps(stream: AudioStream): Int =
         if (stream.averageBitrate > 0) stream.averageBitrate else stream.bitrate / 1000
 
+    private fun <T> pick(byRate: List<T>, quality: StreamQuality, kbps: (T) -> Int): T? = when (quality) {
+        StreamQuality.High -> byRate.lastOrNull()
+        StreamQuality.Normal -> byRate.lastOrNull { kbps(it) <= 140 } ?: byRate.firstOrNull()
+        StreamQuality.DataSaver -> byRate.firstOrNull()
+    }
+
+    private fun expiry(url: String): Long =
+        EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000) ?: (System.currentTimeMillis() + 5 * 3600_000L)
+
+    // Other YouTube apps' clients (the same set and versions yt-dlp uses)
+
+    private class Client(
+        val name: String,
+        val version: String,
+        val id: Int,
+        val host: String,
+        val userAgent: String?,
+        val needsPlayerJs: Boolean,
+        val extra: Map<String, String> = emptyMap(),
+        val androidSdk: Int? = null,
+    )
+
+    /** The bot check, as an InnerTube player answer says it. */
+    private class BotWall(reason: String) : Exception(reason)
+
+    private fun innerTube(c: Client, videoId: String, quality: StreamQuality, account: YtmAuth?): ResolvedStream {
+        val sts = if (c.needsPlayerJs) YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId) else null
+        val body = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", c.name)
+                    put("clientVersion", c.version)
+                    put("hl", "en")
+                    put("gl", "US")
+                    c.extra.forEach { (k, v) -> put(k, v) }
+                    c.androidSdk?.let { put("androidSdkVersion", it) }
+                }
+            }
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+            if (sts != null) {
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("signatureTimestamp", sts)
+                    }
+                }
+            }
+        }
+        val origin = "https://${c.host}"
+        val request = Request.Builder()
+            .url("$origin/youtubei/v1/player?prettyPrint=false")
+            .post(body.toString().toRequestBody(JSON_TYPE))
+            .header("X-YouTube-Client-Name", c.id.toString())
+            .header("X-YouTube-Client-Version", c.version)
+            .header("Origin", origin)
+            .apply {
+                header("User-Agent", c.userAgent ?: NewPipeDownloader.USER_AGENT)
+                if (account != null) {
+                    header("Cookie", account.cookie)
+                    account.authorization(origin)?.let { header("Authorization", it) }
+                    header("X-Goog-AuthUser", "0")
+                }
+            }
+            .build()
+        val response = client.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) throw StreamUnavailableException("${c.name} answered ${r.code}")
+            json.parseToJsonElement(r.body.string()).jsonObject
+        }
+        val playability = response["playabilityStatus"]?.jsonObject
+        val status = playability?.get("status")?.jsonPrimitive?.contentOrNull
+        if (status != "OK") {
+            val reason = playability?.get("reason")?.jsonPrimitive?.contentOrNull ?: status.orEmpty()
+            if (status == "LOGIN_REQUIRED" || reason.contains("bot", ignoreCase = true)) throw BotWall(reason)
+            throw StreamUnavailableException("${c.name}: $reason")
+        }
+        val data = response["streamingData"]?.jsonObject ?: throw StreamUnavailableException("${c.name}: no streams")
+        // Formats without an address are for YouTube's own streaming protocol, which isn't usable here
+        val addressed = { f: JsonObject -> f["url"] != null || f["signatureCipher"] != null }
+        val formats = (data["adaptiveFormats"] as? JsonArray).orEmpty().map { it.jsonObject }.filter(addressed)
+        val audio = formats.filter { it.mime().startsWith("audio/") }
+            .sortedBy { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 }
+        // Some clients offer only the 360p file with sound (itag 18); it plays fine as audio
+        val chosen = pick(audio, quality) { (it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0) / 1000 }
+            ?: (data["formats"] as? JsonArray).orEmpty().map { it.jsonObject }.filter(addressed).firstOrNull { it.itag() == 18 }
+            ?: throw StreamUnavailableException("${c.name}: no audio")
+        val url = streamUrl(chosen, videoId, c.needsPlayerJs)
+        val duration = (chosen["approxDurationMs"]?.jsonPrimitive?.contentOrNull?.toLongOrNull())
+            ?: (response["videoDetails"]?.jsonObject?.get("lengthSeconds")?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.times(1000))
+            ?: 0
+        return ResolvedStream(
+            videoId = videoId,
+            url = url,
+            mimeType = chosen.mime(),
+            bitrate = (chosen["bitrate"]?.jsonPrimitive?.intOrNull ?: 0) / 1000,
+            expiresAt = expiry(url),
+            durationMs = duration,
+            headers = c.userAgent?.let { mapOf("User-Agent" to it) }.orEmpty(),
+            via = c.name.lowercase() + if (account != null) "+account" else "",
+        )
+    }
+
+    private fun JsonObject.mime(): String = this["mimeType"]?.jsonPrimitive?.contentOrNull?.substringBefore(';')?.trim().orEmpty()
+
+    private fun JsonObject.itag(): Int = this["itag"]?.jsonPrimitive?.intOrNull ?: 0
+
+    /** The format's URL, its signature and throttling parameter worked out when the client needs YouTube's player code. */
+    private fun streamUrl(format: JsonObject, videoId: String, needsPlayerJs: Boolean): String {
+        format["url"]?.jsonPrimitive?.contentOrNull?.let { plain ->
+            if (!needsPlayerJs) return plain
+            // When YouTube's player code can't be read, try the address as it is; the probe decides
+            return runCatching { YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, plain) }
+                .getOrDefault(plain)
+        }
+        val cipher = format["signatureCipher"]?.jsonPrimitive?.contentOrNull
+            ?: throw StreamUnavailableException("stream has no address")
+        val parts = cipher.split('&').associate {
+            it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+        }
+        val base = parts["url"] ?: throw StreamUnavailableException("stream has no address")
+        val signature = YoutubeJavaScriptPlayerManager.deobfuscateSignature(videoId, parts["s"].orEmpty())
+        val signed = "$base&${parts["sp"] ?: "signature"}=$signature"
+        return YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, signed)
+    }
+
+    /** A candidate must actually serve audio bytes before it's trusted (some routes give URLs that 403). */
+    private fun probe(stream: ResolvedStream) {
+        val request = Request.Builder().url(stream.url).header("Range", "bytes=0-1")
+            .apply { stream.headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        client.newCall(request).execute().use { r ->
+            if (r.code != 206 && r.code != 200) throw StreamUnavailableException("${stream.via} stream answered ${r.code}")
+        }
+    }
+
     companion object {
         private const val MARGIN_MS = 10 * 60_000L
+        private const val STICKY_MS = 30 * 60_000L
+        private const val FAIL_FAST_MS = 5 * 60_000L
         private val EXPIRE = Regex("""[?&]expire=(\d+)""")
+        private val JSON_TYPE = "application/json".toMediaType()
+
+        private val IOS_PRODUCER = Client(
+            name = "IOS_PRODUCER", version = "0.147.945", id = 92, host = "www.youtube.com",
+            userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            needsPlayerJs = false,
+            extra = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
+        )
+        private val ANDROID = Client(
+            name = "ANDROID", version = "21.26.364", id = 3, host = "www.youtube.com",
+            userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            needsPlayerJs = false,
+            extra = mapOf("osName" to "Android", "osVersion" to "11"),
+            androidSdk = 30,
+        )
+        private val TV_SIMPLY = Client(
+            name = "TVHTML5_SIMPLY", version = "1.0", id = 75, host = "www.youtube.com",
+            userAgent = null, needsPlayerJs = true,
+        )
+        private val WEB_MUSIC = Client(
+            name = "WEB_REMIX", version = "1.20260707.12.00", id = 67, host = "music.youtube.com",
+            userAgent = null, needsPlayerJs = true,
+        )
+
         @Volatile private var initialised = false
 
         fun initNewPipe(client: OkHttpClient) {

@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -154,7 +155,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         // Sound
         item {
             Section(stringResource(R.string.set_sound)) {
-                Card(Modifier.clickable(onClick = nav::equalizer)) {
+                Card(Modifier.clickable(onClick = nav::effects)) {
                     Text(stringResource(R.string.set_equalizer), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
                     Text(stringResource(R.string.set_equalizer_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
                 }
@@ -213,12 +214,52 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         }
                     }
                 }
+                DownloadsCard()
             }
         }
 
         // About
         item {
             Section(stringResource(R.string.about)) { AboutCard() }
+        }
+    }
+}
+
+/** Downloads: how much space, where they live, and removing them all. */
+@Composable
+private fun DownloadsCard() {
+    val context = LocalContext.current
+    val graph = context.graph
+    val scope = rememberCoroutineScope()
+    val bytes by graph.downloads.bytes.collectAsState(0L)
+    val songs by graph.downloads.songs.collectAsState(emptyList())
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirming = false },
+            containerColor = hidara.bg1,
+            text = { Text(stringResource(R.string.set_downloads_confirm, songs.size), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    scope.launch { graph.downloads.removeAll() }
+                }) { Text(stringResource(R.string.set_downloads_clear), color = hidara.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.set_downloads), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
+                Text(
+                    pluralStringResource(R.plurals.set_downloads_body, songs.size, Formatter.formatShortFileSize(context, bytes), songs.size),
+                    style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+                )
+            }
+            if (songs.isNotEmpty()) {
+                TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.set_downloads_clear), color = hidara.fg0) }
+            }
         }
     }
 }

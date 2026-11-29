@@ -55,12 +55,29 @@ class Downloads(private val context: Context, private val library: Library) {
     suspend fun remove(songId: String) {
         WorkManager.getInstance(context).cancelUniqueWork("download-$songId")
         dao.get(songId)?.path?.let { File(it).delete() }
+        File(folder(context), "$songId.webm.part").delete()
+        File(folder(context), "$songId.m4a.part").delete()
         dao.delete(songId)
+    }
+
+    /** Space the finished downloads take, for Settings. */
+    val bytes = dao.doneBytes()
+
+    suspend fun removeAll() {
+        dao.allIds().forEach { remove(it) }
+        // Anything left behind by an interrupted download
+        folder(context).listFiles()?.forEach { it.delete() }
     }
 
     companion object {
         const val SONG = "song"
         const val CHANNEL = "downloads"
+
+        /**
+         * The app's own private storage: not in MediaStore or shared Music,
+         * invisible to other apps and file managers, not backed up
+         * (allowBackup is off), and removed with the app.
+         */
         fun folder(context: Context) = File(context.filesDir, "music").apply { mkdirs() }
     }
 }
@@ -85,7 +102,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 while (true) {
                     if (isStopped) return@withContext Result.failure()
                     val end = done + CHUNK - 1
-                    val request = Request.Builder().url(stream.url).header("Range", "bytes=$done-$end").build()
+                    val request = Request.Builder().url(stream.url).header("Range", "bytes=$done-$end")
+                        .apply { stream.headers.forEach { (k, v) -> header(k, v) } }
+                        .build()
                     val read = graph.http.newCall(request).execute().use { response ->
                         if (response.code !in 200..299) throw IllegalStateException("YouTube answered ${response.code}")
                         total = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: response.body.contentLength()

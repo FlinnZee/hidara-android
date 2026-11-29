@@ -192,6 +192,12 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE songId = :id")
     suspend fun delete(id: String)
 
+    @Query("SELECT COALESCE(SUM(bytes), 0) FROM downloads WHERE state = 'Done'")
+    fun doneBytes(): Flow<Long>
+
+    @Query("SELECT songId FROM downloads")
+    suspend fun allIds(): List<String>
+
     @Query("UPDATE downloads SET bytes = :bytes, totalBytes = :total, state = :state WHERE songId = :id")
     suspend fun progress(id: String, bytes: Long, total: Long, state: DownloadState)
 }

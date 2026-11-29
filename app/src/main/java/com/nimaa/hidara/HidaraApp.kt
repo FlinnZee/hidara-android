@@ -25,6 +25,7 @@ import com.nimaa.hidara.data.innertube.InnerTube
 import com.nimaa.hidara.data.innertube.YouTubeMusic
 import com.nimaa.hidara.data.local.DeviceMusic
 import com.nimaa.hidara.data.lyrics.LyricsRepository
+import com.nimaa.hidara.data.stream.DebugBotCheck
 import com.nimaa.hidara.data.stream.StreamResolver
 import com.nimaa.hidara.player.HidaraDataSourceFactory
 import com.nimaa.hidara.player.PlayerConnection
@@ -71,10 +72,11 @@ class AppGraph(private val app: Application) {
     val innerTube = InnerTube(http, auth = { account.current })
     val music = YouTubeMusic(innerTube)
     val streams = StreamResolver(
-        http,
+        if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, http) else http,
         quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },
         downloadQuality = { settings.prefs.value.downloadQuality },
-    )
+        auth = { account.current },
+    ).also { if (BuildConfig.DEBUG) DebugBotCheck.attach(app, it) }
     val lyrics = LyricsRepository(http, music, db.lyrics())
     val device = DeviceMusic(app)
     val downloads = Downloads(app, library)

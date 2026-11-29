@@ -185,6 +185,7 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
     val repeat by player.repeat.collectAsState()
     val source by PlayerHub.source.collectAsState()
     val problem by PlayerHub.problem.collectAsState()
+    val needsAccount by PlayerHub.problemNeedsAccount.collectAsState()
     val sleepAt by PlayerHub.sleepAt.collectAsState()
     val liked by graph.library.likedIds.collectAsState(emptySet())
     val download by graph.downloads.observe(song.id).collectAsState(null)
@@ -194,6 +195,7 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
 
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showEffects by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showSources by remember { mutableStateOf(false) }
@@ -208,6 +210,7 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
     BackHandler { if (showLyrics) showLyrics = false else onClose() }
     if (showQueue) QueueSheet { showQueue = false }
     if (showSleep) SleepSheet { showSleep = false }
+    if (showEffects) com.nimaa.hidara.ui.settings.EffectsSheet { showEffects = false }
     if (showMenu) SongMenu(song, onDismiss = { showMenu = false })
     if (showSources) {
         LyricsSourceSheet(
@@ -309,6 +312,12 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
             }
             problem?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = hidara.danger, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+                if (needsAccount) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { onClose(); nav.signIn() },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) { Text(stringResource(R.string.connect_ytm), color = hidara.fg0) }
+                }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -362,6 +371,7 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
             val chips = buildList {
                 add(Chip(R.drawable.ph_microphone_stage, stringResource(R.string.lyrics)) { showLyrics = true })
                 add(Chip(R.drawable.ph_queue, stringResource(R.string.queue)) { showQueue = true })
+                add(Chip(R.drawable.ph_equalizer, stringResource(R.string.fx_chip), active = prefs.fxOn && prefs.fxPreset != "Flat") { showEffects = true })
                 add(Chip(R.drawable.ph_moon, sleepLeft?.let { stringResource(R.string.sleep_in, it) } ?: stringResource(R.string.sleep), active = sleepAt != null) { showSleep = true })
                 if (!song.isLocalFile) {
                     val done = download?.state == DownloadState.Done

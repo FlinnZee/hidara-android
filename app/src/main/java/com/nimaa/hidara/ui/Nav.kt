@@ -18,7 +18,7 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun playlist(id: String) = controller.navigate("playlist/$id")
     fun localPlaylist(id: Long) = controller.navigate("local/$id")
     fun settings() = controller.navigate("settings")
-    fun equalizer() = controller.navigate("equalizer")
+    fun effects() = controller.navigate("effects")
     fun signIn() = controller.navigate("signin")
     fun history() = controller.navigate("history")
     fun openPlayer() = onOpenPlayer()

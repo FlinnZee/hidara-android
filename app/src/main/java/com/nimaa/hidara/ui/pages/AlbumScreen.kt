@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nimaa.hidara.R
@@ -61,7 +62,7 @@ fun AlbumScreen(id: String, contentPadding: PaddingValues) {
                             album.album.artistLine.ifBlank { null },
                             listOfNotNull(
                                 album.album.year,
-                                stringResource(R.string.songs_count, songs.size),
+                                pluralStringResource(R.plurals.songs_count, songs.size, songs.size),
                                 stringResource(R.string.minutes_short, totalMinutes(songs.map { it.durationMs })),
                             ).joinToString(" · "),
                         ),
