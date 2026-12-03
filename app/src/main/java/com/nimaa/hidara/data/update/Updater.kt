@@ -114,6 +114,9 @@ class Updater(
 
     private var started = false
 
+    /** An update waiting for the person to allow hidara to install apps. */
+    private var awaitingPermission: Release? = null
+
     /** Called when hidara opens; does its work once per process. */
     fun start() {
         if (!enabled || started) return
@@ -131,7 +134,13 @@ class Updater(
                 if (visible) {
                     val last = _checkedAt.value ?: 0L
                     val found = _state.value
+                    val waiting = awaitingPermission
                     when {
+                        // Back from Android's "Install unknown apps" screen: carry on with the update
+                        waiting != null -> {
+                            awaitingPermission = null
+                            if (app.packageManager.canRequestPackageInstalls()) install(waiting)
+                        }
                         System.currentTimeMillis() - last > CHECK_EVERY_MS -> launch { foreground() }
                         found is UpdateState.Available && settings.prefs.value.autoUpdate && !metered() ->
                             launch { download(found.release) }
@@ -353,6 +362,19 @@ class Updater(
         if (!file.exists()) {
             _state.value = UpdateState.Available(release)
             return
+        }
+        // The first update: open Android's "Install unknown apps" switch for hidara here, and
+        // install when the person comes back. Left to the installer, newer Android drops the
+        // update after the switch is turned on and it has to be started again.
+        if (!quiet && !app.packageManager.canRequestPackageInstalls()) {
+            val allow = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:${app.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { app.startActivity(allow) }.isSuccess) {
+                awaitingPermission = release
+                return
+            }
         }
         _state.value = UpdateState.Installing(release)
         store.edit {
