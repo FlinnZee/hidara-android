@@ -282,4 +282,43 @@
     <string name="welcome_allowed">Allowed</string>
     <string name="welcome_start">Start listening</string>
     <string name="welcome_ytm">Already on YouTube Music? Sign in later in Settings to bring your likes and playlists.</string>
+
+    <!-- Updates (website APK) -->
+    <string name="channel_updates">Updates</string>
+    <string name="set_updates">Updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_up_to_date_when">Up to date · checked %1$s</string>
+    <string name="update_not_checked">Not checked yet</string>
+    <string name="update_available">hidara %1$s is out</string>
+    <string name="update_downloading">Downloading hidara %1$s · %2$d%%</string>
+    <string name="update_ready">hidara %1$s is ready to install</string>
+    <string name="update_installing">Installing… hidara closes for a moment and reopens</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_download">Download</string>
+    <string name="update_install">Update now</string>
+    <string name="update_auto">Update automatically</string>
+    <string name="update_auto_body">New versions download on Wi-Fi and install while you\'re not listening. Off: hidara only tells you.</string>
+    <string name="update_quiet_note">The first update asks you to allow hidara to install apps. After that, updates install by themselves.</string>
+    <string name="update_offline">Couldn\'t reach the update server. Check your connection.</string>
+    <string name="update_download_failed">The download stopped. Try again.</string>
+    <string name="update_bad_file">The downloaded update didn\'t check out, so it was thrown away. Try again.</string>
+    <string name="update_wrong_key">This update isn\'t signed by hidara, so it wasn\'t installed.</string>
+    <string name="update_install_failed">Android couldn\'t install the update. Try again.</string>
+    <string name="update_install_failed_why">Android couldn\'t install the update: %1$s</string>
+    <string name="update_available_title">hidara %1$s is out</string>
+    <string name="update_ready_title">hidara %1$s is ready to install</string>
+    <string name="update_available_body">Tap to update.</string>
+    <string name="update_done_title">hidara is updated to %1$s</string>
+    <string name="update_done_body">Tap to open and see what\'s new.</string>
+    <string name="update_banner_ready">Tap Update: hidara closes for a moment and reopens on the new version.</string>
+    <string name="update_hide">Hide</string>
+
+    <!-- What's new, after an update -->
+    <string name="whats_new_version">hidara %1$s</string>
+    <string name="whats_new">What\'s new</string>
+    <string name="whats_better">Made better</string>
+    <string name="whats_fixed">Fixed</string>
+    <string name="whats_new_done">Got it</string>
+    <string name="whats_new_title">Here\'s what changed</string>
 </resources>

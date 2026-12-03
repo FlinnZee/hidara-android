@@ -7,3 +7,8 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# The release signing key and its passwords never go in the repo
+keystore.properties
+*.jks
+*.keystore

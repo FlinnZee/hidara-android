@@ -47,7 +47,10 @@ const ICONS = [
   'PencilSimple',
   'BookmarkSimple',
   'Folder',
-  'Equalizer'
+  'Equalizer',
+  'ArrowCircleUp',
+  'RocketLaunch',
+  'Wrench'
 ]
 const WEIGHTS = { regular: '', fill: '_fill' }
 

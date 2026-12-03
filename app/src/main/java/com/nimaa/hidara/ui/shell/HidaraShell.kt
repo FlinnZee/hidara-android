@@ -79,6 +79,7 @@ import com.nimaa.hidara.ui.settings.SettingsScreen
 import com.nimaa.hidara.ui.settings.SignInScreen
 import com.nimaa.hidara.ui.theme.Motion
 import com.nimaa.hidara.ui.theme.hidara
+import com.nimaa.hidara.ui.update.WhatsNew
 import com.nimaa.hidara.ui.wrapped.WrappedScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -106,9 +107,13 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val prefs by graph.settings.prefs.collectAsState()
     if (!ready) return
     if (!prefs.onboarded) {
+        // A new install starts out up to date: no What's new for it
+        LaunchedEffect(Unit) { graph.updater.markSeen() }
         Welcome(onDone = {})
         return
     }
+    var whatsNew by remember { mutableStateOf(graph.updater.unseen()) }
+    LaunchedEffect(Unit) { if (whatsNew.isEmpty()) graph.updater.markSeen() }
 
     val toast = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -149,6 +154,10 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         Incoming.value = null
         if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_PLAYER, false)) {
             playerOpen = true
+            return@LaunchedEffect
+        }
+        if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_UPDATE, false)) {
+            graph.updater.openedFromNotification()
             return@LaunchedEffect
         }
         val text = intent.dataString ?: intent.getStringExtra(Intent.EXTRA_TEXT) ?: return@LaunchedEffect
@@ -235,6 +244,16 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                 exit = slideOutVertically(tween(Motion.MEDIUM)) { it / 3 } + fadeOut(tween(Motion.SHORT)),
             ) {
                 current?.let { NowPlaying(it, onClose = { playerOpen = false }) }
+            }
+            AnimatedVisibility(
+                visible = whatsNew.isNotEmpty(),
+                enter = fadeIn(tween(Motion.LONG)),
+                exit = fadeOut(tween(Motion.MEDIUM)),
+            ) {
+                WhatsNew(whatsNew, onDone = {
+                    graph.updater.markSeen()
+                    whatsNew = emptyList()
+                })
             }
         }
     }

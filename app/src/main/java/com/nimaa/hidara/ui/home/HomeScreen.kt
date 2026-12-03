@@ -67,6 +67,7 @@ import com.nimaa.hidara.ui.components.SongMenu
 import com.nimaa.hidara.ui.components.Wordmark
 import com.nimaa.hidara.ui.rememberLoad
 import com.nimaa.hidara.ui.theme.hidara
+import com.nimaa.hidara.ui.update.UpdateBanner
 import com.nimaa.hidara.player.PlayerConnection
 
 /** What a tap on a card does: songs play (and become a radio), the rest open their page. */
@@ -103,6 +104,7 @@ fun HomeScreen(onSearch: () -> Unit, contentPadding: PaddingValues) {
                 PhosphorButton(R.drawable.ph_gear_six, stringResource(R.string.open_settings), nav::settings)
             }
             Spacer(Modifier.height(20.dp))
+            UpdateBanner(Modifier.padding(bottom = 24.dp))
         }
         if (recent.isNotEmpty()) {
             item {

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,8 +15,29 @@ android {
         applicationId = "com.nimaa.hidara"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    // The key every published APK is signed with. Android installs an update only when it's
+    // signed by the same key as the installed app, so this key must never change or get lost.
+    // It lives outside the repo: android/keystore.properties (storeFile, storePassword, keyAlias,
+    // keyPassword) or the HIDARA_KEYSTORE* environment variables.
+    val keystore = Properties().apply {
+        rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    fun key(name: String, env: String): String? = keystore.getProperty(name) ?: System.getenv(env)
+    val releaseKey = key("storeFile", "HIDARA_KEYSTORE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey
+                storePassword = key("storePassword", "HIDARA_KEYSTORE_PASSWORD")
+                keyAlias = key("keyAlias", "HIDARA_KEY_ALIAS")
+                keyPassword = key("keyPassword", "HIDARA_KEY_PASSWORD") ?: storePassword
+            }
+        }
     }
 
     buildTypes {
@@ -22,8 +45,24 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key until a release key exists; never published like this.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key a release build is signed with this PC's debug key, for
+            // testing only: android/tools/release.cjs refuses to publish it.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    // web: the APK from hidara's website, which updates itself.
+    // play: for app stores, which deliver updates themselves (stores forbid self-updating apps).
+    flavorDimensions += "dist"
+    productFlavors {
+        create("web") {
+            dimension = "dist"
+            isDefault = true
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "dist"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
     }
 

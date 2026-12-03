@@ -60,6 +60,7 @@ import com.nimaa.hidara.ui.components.PrimaryPill
 import com.nimaa.hidara.ui.components.Wordmark
 import com.nimaa.hidara.ui.pages.BackBar
 import com.nimaa.hidara.ui.theme.hidara
+import com.nimaa.hidara.ui.update.UpdateCard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -215,6 +216,16 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     }
                 }
                 DownloadsCard()
+            }
+        }
+
+        // Updates: only the website APK updates itself
+        if (graph.updater.enabled) {
+            item {
+                Section(stringResource(R.string.set_updates)) {
+                    UpdateCard()
+                    Toggle(stringResource(R.string.update_auto), stringResource(R.string.update_auto_body), prefs.autoUpdate) { set { copy(autoUpdate = it) } }
+                }
             }
         }
 

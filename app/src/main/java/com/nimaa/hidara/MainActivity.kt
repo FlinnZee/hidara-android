@@ -19,6 +19,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Set by the playback notification: open straight to Now Playing. */
         const val OPEN_PLAYER = "open_player"
+
+        /** Set by the update notification: install the new version. */
+        const val OPEN_UPDATE = "open_update"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,6 +34,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) Incoming.value = intent
+        graph.updater.start()
         setContent {
             val prefs by graph.settings.prefs.collectAsState()
             HidaraTheme(if (prefs.pureBlack) HidaraColors.PureBlack else HidaraColors()) {

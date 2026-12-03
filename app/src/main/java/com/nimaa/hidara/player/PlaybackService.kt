@@ -55,6 +55,13 @@ import kotlinx.coroutines.launch
  */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
+    companion object {
+        /** Whether music is playing right now; an update never installs over it. */
+        @Volatile
+        var playing = false
+            private set
+    }
+
     private val graph by lazy { application.graph }
     private val scope = MainScope()
     private lateinit var player: ExoPlayer
@@ -130,6 +137,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        playing = false
         finishListen()
         saveQueue()
         session.release()
@@ -188,6 +196,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playing = isPlaying
             if (!isPlaying) saveQueue()
         }
 

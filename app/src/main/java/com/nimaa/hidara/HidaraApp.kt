@@ -1,9 +1,11 @@
 package com.nimaa.hidara
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Bundle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -27,6 +29,7 @@ import com.nimaa.hidara.data.local.DeviceMusic
 import com.nimaa.hidara.data.lyrics.LyricsRepository
 import com.nimaa.hidara.data.stream.DebugBotCheck
 import com.nimaa.hidara.data.stream.StreamResolver
+import com.nimaa.hidara.data.update.Updater
 import com.nimaa.hidara.player.HidaraDataSourceFactory
 import com.nimaa.hidara.player.PlayerConnection
 import com.nimaa.hidara.player.QueueStore
@@ -34,6 +37,8 @@ import com.nimaa.hidara.player.SavedQueue
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
@@ -44,6 +49,23 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) { _visible.value = ++started > 0 }
+            override fun onActivityStopped(activity: Activity) { _visible.value = --started > 0 }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+
+    companion object {
+        private val _visible = MutableStateFlow(false)
+
+        /** True while a hidara screen is on show (the person is using the app). */
+        val visible: StateFlow<Boolean> = _visible
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
@@ -82,6 +104,7 @@ class AppGraph(private val app: Application) {
     val downloads = Downloads(app, library)
     val ytm = YtmSync(scope, innerTube, music, account, library, settings)
     val player = PlayerConnection(app)
+    val updater = Updater(app, http, settings, scope)
 
     /** Streamed audio already heard, so replays and seeking back cost no data. */
     private val audioCache by lazy {

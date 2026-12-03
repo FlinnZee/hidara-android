@@ -46,6 +46,8 @@ data class Prefs(
     val widen: Int = 0,
     val onboarded: Boolean = false,
     val cacheMb: Int = 512,
+    /** Website APK: download new versions on Wi-Fi and install them while nothing plays. */
+    val autoUpdate: Boolean = true,
 )
 
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -70,6 +72,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val widen = intPreferencesKey("widen")
         val onboarded = booleanPreferencesKey("onboarded")
         val cacheMb = intPreferencesKey("cache_mb")
+        val autoUpdate = booleanPreferencesKey("auto_update")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, fallback: E): E =
@@ -98,6 +101,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             widen = p[K.widen] ?: d.widen,
             onboarded = p[K.onboarded] ?: d.onboarded,
             cacheMb = p[K.cacheMb] ?: d.cacheMb,
+            autoUpdate = p[K.autoUpdate] ?: d.autoUpdate,
         )
     }
 
@@ -137,6 +141,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.widen] = next.widen
                 p[K.onboarded] = next.onboarded
                 p[K.cacheMb] = next.cacheMb
+                p[K.autoUpdate] = next.autoUpdate
             }
         }
     }

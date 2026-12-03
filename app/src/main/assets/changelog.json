@@ -1,0 +1,39 @@
+[
+  {
+    "version": "0.4.0",
+    "date": "2026-12-03",
+    "items": [
+      {
+        "kind": "new",
+        "title": "hidara updates itself",
+        "text": "No more going back to the website for a new APK. hidara checks for new versions, downloads them on Wi-Fi and installs them while you're not listening. The first update asks you to allow hidara to install apps; after that it happens by itself. Settings › Updates has the switch and a Check for updates button."
+      },
+      {
+        "kind": "new",
+        "title": "What's new, after every update",
+        "text": "This screen: after each update hidara shows what changed, once."
+      }
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-11-29",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Sound effects, as on desktop",
+        "text": "Slowed, sped up, reverb, nightcore, bass boost and a 10-band equalizer, from the Effects chip in Now Playing or Settings › Sound effects."
+      },
+      {
+        "kind": "better",
+        "title": "Downloads stay inside hidara",
+        "text": "Downloaded songs are kept in hidara's own storage, like Spotify and YouTube Music: they don't show up in other apps or your files, and Settings shows how much space they take."
+      },
+      {
+        "kind": "fixed",
+        "title": "Playing on a VPN",
+        "text": "When YouTube asks to check you're not a bot, hidara tries other ways to get the song before giving up, and says what to do if none work."
+      }
+    ]
+  }
+]
