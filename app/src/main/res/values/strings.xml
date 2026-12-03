@@ -181,7 +181,7 @@
 
     <!-- Settings -->
     <string name="about">About</string>
-    <string name="about_version">Version %1$s</string>
+    <string name="about_version">Version %1$s · Beta</string>
     <string name="about_made_by">Made by %1$s</string>
     <string name="about_for">for ZynTECH</string>
     <string name="about_place">Made in Sri Lanka, for music lovers everywhere.</string>

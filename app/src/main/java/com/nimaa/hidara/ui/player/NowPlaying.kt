@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -437,7 +438,22 @@ private fun Backdrop(song: Song, colors: CoverColors) {
         AsyncImage(
             song.thumbnail, null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.7f).blur(80.dp).graphicsLayer { alpha = 0.45f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.7f)
+                .graphicsLayer {
+                    alpha = 0.45f
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                }
+                // Fade out at the bottom, so the blurred cover has no hard edge on light covers
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(0.5f to Color.Black, 1f to Color.Transparent),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+                .blur(80.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.75f to hidara.bg0.copy(alpha = 0.85f), 1f to hidara.bg0)))
     }
