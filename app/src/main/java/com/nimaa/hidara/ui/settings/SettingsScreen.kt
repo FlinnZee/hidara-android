@@ -75,6 +75,8 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val sync by graph.ytm.state.collectAsState()
     var cache by remember { mutableLongStateOf(graph.audioCacheBytes()) }
     fun set(change: com.nimaa.hidara.data.Prefs.() -> com.nimaa.hidara.data.Prefs) = graph.settings.update(change)
+    var importing by remember { mutableStateOf(false) }
+    if (importing) ImportLinkDialog(onDismiss = { importing = false })
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { BackBar() }
@@ -90,7 +92,10 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     if (signedIn == null) {
                         Text(stringResource(R.string.set_account_signed_out), style = MaterialTheme.typography.bodyMedium, color = hidara.fg1)
                         Spacer(Modifier.height(14.dp))
-                        PrimaryPill(stringResource(R.string.set_sign_in), nav::signIn)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryPill(stringResource(R.string.set_sign_in), nav::signIn)
+                            TextButton(onClick = { importing = true }) { Text(stringResource(R.string.import_link), color = hidara.fg0) }
+                        }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(account?.photo, null, Modifier.size(44.dp).clip(CircleShape).background(hidara.bg2))
@@ -231,7 +236,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
 
         // About
         item {
-            Section(stringResource(R.string.about)) { AboutCard() }
+            Section(stringResource(R.string.about)) { AboutCard(onLicenses = nav::licenses) }
         }
     }
 }
@@ -357,7 +362,7 @@ fun sliderColors() = SliderDefaults.colors(
 /** The credit, as on desktop: NiMAA, and the alias while it's held. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AboutCard() {
+private fun AboutCard(onLicenses: () -> Unit) {
     var alias by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     Card {
@@ -394,8 +399,53 @@ private fun AboutCard() {
         }
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.about_place), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.about_licenses), style = MaterialTheme.typography.titleMedium, color = hidara.fg1)
-        Text(stringResource(R.string.about_licenses_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.about_licenses),
+            style = MaterialTheme.typography.bodySmall,
+            color = hidara.fg1,
+            modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onLicenses).padding(vertical = 8.dp),
+        )
+    }
+}
+
+/** Settings › About › Open-source licenses: what hidara is built with, and under which license. */
+@Composable
+fun LicensesScreen(contentPadding: PaddingValues) {
+    val parts = listOf(
+        "NewPipe Extractor" to "GPL-3.0",
+        "AndroidX Media3, Jetpack Compose, Room, WorkManager, DataStore, WebKit" to "Apache-2.0",
+        "OkHttp" to "Apache-2.0",
+        "Coil" to "Apache-2.0",
+        "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache-2.0",
+        "Reorderable" to "Apache-2.0",
+        "Phosphor icons" to "MIT",
+        "Figtree, Unbounded" to "SIL OFL 1.1",
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item { BackBar() }
+        item {
+            PageTitle(stringResource(R.string.licenses_title), Modifier.padding(horizontal = PageGutter))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.licenses_note), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+                modifier = Modifier.padding(horizontal = PageGutter),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+        items(parts.size) { i ->
+            val (name, license) = parts[i]
+            Row(Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = MaterialTheme.typography.bodyMedium, color = hidara.fg0, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text(license, style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+            }
+        }
+        item {
+            Text(
+                stringResource(R.string.licenses_lyrics), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+                modifier = Modifier.padding(horizontal = PageGutter, vertical = 16.dp),
+            )
+        }
     }
 }

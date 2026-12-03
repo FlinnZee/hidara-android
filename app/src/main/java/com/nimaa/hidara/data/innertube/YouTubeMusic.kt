@@ -13,12 +13,54 @@ import com.nimaa.hidara.data.model.SearchFilter
 import com.nimaa.hidara.data.model.SearchPage
 import com.nimaa.hidara.data.model.Shelf
 import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.data.model.Suggestions
+import com.nimaa.hidara.data.model.Tuner
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonElement
 
 /** YouTube Music's pages as hidara's models. */
 class YouTubeMusic(val api: InnerTube) {
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Searches already made or under way, so a search started while typing is ready on Enter. */
+    private val searches = ConcurrentHashMap<Pair<String, SearchFilter>, Pair<Long, Deferred<SearchPage>>>()
 
     suspend fun search(query: String, filter: SearchFilter = SearchFilter.All): SearchPage {
+        val key = query.trim().lowercase() to filter
+        val now = System.currentTimeMillis()
+        val kept = searches[key]?.takeIf { now - it.first < SEARCH_TTL_MS && !it.second.isCancelled }
+        val job = kept?.second ?: background.async { fetchSearch(query.trim(), filter) }.also {
+            if (searches.size > 40) searches.clear()
+            searches[key] = now to it
+        }
+        return try {
+            job.await()
+        } catch (e: Exception) {
+            searches.remove(key)
+            throw e
+        }
+    }
+
+    /** A search that has already finished, or null. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun cached(query: String, filter: SearchFilter = SearchFilter.All): SearchPage? {
+        val (at, job) = searches[query.trim().lowercase() to filter] ?: return null
+        if (System.currentTimeMillis() - at > SEARCH_TTL_MS || !job.isCompleted || job.isCancelled) return null
+        return runCatching { job.getCompleted() }.getOrNull()
+    }
+
+    /** Starts a search without waiting for it (while the person is still typing). */
+    fun prefetch(query: String, filter: SearchFilter = SearchFilter.All) {
+        if (query.isBlank()) return
+        background.async { runCatching { search(query, filter) } }
+    }
+
+    private suspend fun fetchSearch(query: String, filter: SearchFilter): SearchPage {
         val response = api.search(query, filter.params)
         val sections = response.at("contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content",
             "sectionListRenderer", "contents").arr.orEmpty()
@@ -53,12 +95,20 @@ class YouTubeMusic(val api: InnerTube) {
         return kinds.entries.sortedBy { order.indexOf(it.key) }.map { (title, list) -> Shelf(title, list) }
     }
 
-    suspend fun suggestions(input: String): List<String> {
-        if (input.isBlank()) return emptyList()
-        return api.suggestions(input).findAll("searchSuggestionRenderer")
-            .mapNotNull { it.at("suggestion").text }
-            .distinct()
+    /** Words to search for, plus the songs, artists and albums YouTube Music already matches (about 0.1 s). */
+    suspend fun suggestions(input: String): Suggestions {
+        if (input.isBlank()) return Suggestions()
+        val response = api.suggestions(input)
+        return Suggestions(
+            texts = response.findAll("searchSuggestionRenderer").mapNotNull { it.at("suggestion").text }.distinct(),
+            items = response.findAll("musicResponsiveListItemRenderer")
+                .mapNotNull { Parse.responsiveItem(buildJsonObjectOf("musicResponsiveListItemRenderer", it)) }
+                .distinctBy { it.id },
+        )
     }
+
+    private fun buildJsonObjectOf(key: String, value: JsonElement): JsonElement =
+        kotlinx.serialization.json.JsonObject(mapOf(key to value))
 
     /** Home: YouTube Music's own shelves, a few pages deep. Personal when signed in. */
     suspend fun home(pages: Int = 3): List<Shelf> {
@@ -169,14 +219,20 @@ class YouTubeMusic(val api: InnerTube) {
     }
 
     /** Up next for a song (a radio when [playlistId] is null), plus where its lyrics and related live. */
-    suspend fun next(videoId: String?, playlistId: String? = null): NextPage {
-        val response = api.next(videoId, playlistId)
+    suspend fun next(videoId: String?, playlistId: String? = null, params: String? = null): NextPage {
+        val response = api.next(videoId, playlistId, params)
         val tabs = response.at("contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer",
             "watchNextTabbedResultsRenderer", "tabs").arr.orEmpty()
         val panel = tabs.getOrNull(0).find("playlistPanelRenderer")
         val songs = panel.at("contents").arr.orEmpty().mapNotNull { Parse.queueItem(it) }
         fun tabBrowse(index: Int) = tabs.getOrNull(index).at("tabRenderer", "endpoint", "browseEndpoint", "browseId").str
-        return NextPage(songs, lyricsBrowseId = tabBrowse(1), relatedBrowseId = tabBrowse(2))
+        val tuners = response.findAll("chipCloudChipRenderer").mapNotNull { chip ->
+            val label = chip.at("text").text ?: return@mapNotNull null
+            val endpoint = chip.find("watchEndpoint") ?: chip.find("watchPlaylistEndpoint") ?: return@mapNotNull null
+            val list = endpoint.at("playlistId").str ?: return@mapNotNull null
+            Tuner(label, list, endpoint.at("params").str)
+        }.filter { it.label != "All" }
+        return NextPage(songs, lyricsBrowseId = tabBrowse(1), relatedBrowseId = tabBrowse(2), tuners = tuners)
     }
 
     /** Plain lyrics as YouTube Music shows them, with their source line. */
@@ -190,6 +246,10 @@ class YouTubeMusic(val api: InnerTube) {
     suspend fun related(relatedBrowseId: String): List<Shelf> {
         val response = api.browse(relatedBrowseId)
         return response.at("contents", "sectionListRenderer", "contents").arr.orEmpty().mapNotNull { Parse.shelf(it) }
+    }
+
+    companion object {
+        private const val SEARCH_TTL_MS = 10 * 60_000L
     }
 
     /** The full metadata for one song, for links opened from outside the app. */

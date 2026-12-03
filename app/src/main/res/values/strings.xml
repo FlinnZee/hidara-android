@@ -185,8 +185,10 @@
     <string name="about_made_by">Made by %1$s</string>
     <string name="about_for">for ZynTECH</string>
     <string name="about_place">Made in Sri Lanka, for music lovers everywhere.</string>
-    <string name="about_licenses">Open-source software</string>
-    <string name="about_licenses_body">NewPipe Extractor (GPL-3.0), AndroidX Media3, Jetpack Compose and Room (Apache-2.0), OkHttp (Apache-2.0), Coil (Apache-2.0), Reorderable (Apache-2.0), Phosphor icons (MIT), Figtree and Unbounded fonts (SIL OFL 1.1). Lyrics from LRCLIB and YouTube Music.</string>
+    <string name="about_licenses">Open-source licenses ›</string>
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_note">hidara is built with these. Thank you to everyone who makes them.</string>
+    <string name="licenses_lyrics">Lyrics come from LRCLIB and YouTube Music.</string>
     <string name="set_account">YouTube Music</string>
     <string name="set_account_signed_out">Sign in to bring your likes and playlists, and to carry plays between hidara on this phone and on your computer.</string>
     <string name="set_sign_in">Sign in with Google</string>
@@ -266,6 +268,13 @@
     <string name="signin_note">You sign in on Google\'s own page. hidara keeps the session on this phone, encrypted, and never sees your password.</string>
     <string name="signin_done">Signed in as %1$s</string>
     <string name="signin_failed">Google didn\'t finish signing in. Try again.</string>
+    <string name="signin_refused_title">Google didn\'t allow signing in here this time</string>
+    <string name="signin_refused_body">Google sometimes says an app\'s sign-in page “may not be secure”. Trying again often works. Or bring your playlists in by their links: everything else in hidara works without an account.</string>
+    <string name="signin_try_again">Try again</string>
+    <string name="import_link">Add a playlist from a link</string>
+    <string name="import_link_body">In YouTube Music, open the playlist, tap Share › Copy link, and paste it here. Albums and artists work too.</string>
+    <string name="import_link_wrong">That isn\'t a YouTube Music playlist, album or artist link.</string>
+    <string name="import_open">Open</string>
 
     <!-- First run -->
     <string name="welcome_line">Music that looks like it sounds.</string>
@@ -321,4 +330,17 @@
     <string name="whats_fixed">Fixed</string>
     <string name="whats_new_done">Got it</string>
     <string name="whats_new_title">Here\'s what changed</string>
+
+    <!-- Mixes -->
+    <string name="mixes_title">Made for you</string>
+    <string name="mixes_empty">Play a few songs and your daily mixes show up here. Or make one now.</string>
+    <string name="mixes_new">Make a mix</string>
+    <string name="mixes_new_title">What should it sound like?</string>
+    <string name="mixes_new_hint">calm 90s tamil, workout rap…</string>
+    <string name="mixes_make">Make it</string>
+    <string name="mixes_making">Making your mix…</string>
+    <string name="mixes_failed">Couldn\'t make that mix. Try other words.</string>
+    <string name="mixes_delete">Delete mix</string>
+    <string name="mixes_yours">Your mix, fresh every day</string>
+    <string name="mixes_daily_note">New songs every day</string>
 </resources>

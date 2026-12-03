@@ -74,10 +74,12 @@ fun CollectionHeader(
     modifier: Modifier = Modifier,
     coverShape: Shape = MaterialTheme.shapes.large,
     onSubtitle: (() -> Unit)? = null,
+    /** Drawn in place of [cover] (a mix's four covers). */
+    art: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     Column(modifier.padding(horizontal = PageGutter)) {
-        Cover(cover, Modifier.size(220.dp), shape = coverShape)
+        if (art != null) art() else Cover(cover, Modifier.size(220.dp), shape = coverShape)
         Spacer(Modifier.height(20.dp))
         Text(title, style = CollectionTitle, color = hidara.fg0, maxLines = 3, overflow = TextOverflow.Ellipsis)
         lines.forEachIndexed { i, line ->

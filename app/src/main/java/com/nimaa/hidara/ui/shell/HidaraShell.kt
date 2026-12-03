@@ -80,6 +80,8 @@ import com.nimaa.hidara.ui.settings.SignInScreen
 import com.nimaa.hidara.ui.theme.Motion
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.update.WhatsNew
+import com.nimaa.hidara.ui.mix.MixScreen
+import com.nimaa.hidara.ui.settings.LicensesScreen
 import com.nimaa.hidara.ui.wrapped.WrappedScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -233,6 +235,8 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         LocalPlaylistScreen(it.arguments?.getLong("id") ?: 0, padding)
                     }
                     composable("history") { HistoryScreen(padding) }
+                    composable("mix/{id}") { MixScreen(it.arguments?.getString("id").orEmpty(), padding) }
+                    composable("licenses") { LicensesScreen(padding) }
                     composable("settings") { SettingsScreen(padding) }
                     composable("effects") { EffectsScreen(padding) }
                     composable("signin") { Box(Modifier.padding(padding)) { SignInScreen() } }

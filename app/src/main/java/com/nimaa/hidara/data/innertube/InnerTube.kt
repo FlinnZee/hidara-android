@@ -127,9 +127,10 @@ class InnerTube(
     suspend fun suggestions(input: String) = call("music/get_search_suggestions") { put("input", input) }
 
     /** Up next for a song, or the start of a playlist or radio when there's no song. */
-    suspend fun next(videoId: String?, playlistId: String? = null) = call("next") {
+    suspend fun next(videoId: String?, playlistId: String? = null, params: String? = null) = call("next") {
         videoId?.let { put("videoId", it) }
         put("playlistId", playlistId ?: "RDAMVM$videoId")
+        params?.let { put("params", it) }
         put("isAudioOnly", true)
         put("enablePersistentPlaylistPanel", true)
         put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL")

@@ -26,6 +26,7 @@ import com.nimaa.hidara.data.db.HidaraDb
 import com.nimaa.hidara.data.innertube.InnerTube
 import com.nimaa.hidara.data.innertube.YouTubeMusic
 import com.nimaa.hidara.data.local.DeviceMusic
+import com.nimaa.hidara.data.mix.Mixes
 import com.nimaa.hidara.data.lyrics.LyricsRepository
 import com.nimaa.hidara.data.stream.DebugBotCheck
 import com.nimaa.hidara.data.stream.StreamResolver
@@ -105,6 +106,7 @@ class AppGraph(private val app: Application) {
     val ytm = YtmSync(scope, innerTube, music, account, library, settings)
     val player = PlayerConnection(app)
     val updater = Updater(app, http, settings, scope)
+    val mixes = Mixes(scope, music, db, settings)
 
     /** Streamed audio already heard, so replays and seeking back cost no data. */
     private val audioCache by lazy {

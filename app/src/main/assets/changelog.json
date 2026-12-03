@@ -10,6 +10,26 @@
       },
       {
         "kind": "new",
+        "title": "Daily mixes, mood mixes and your own",
+        "text": "Home has Made for you: Daily Mix 1 to 4 from the artists you play most, plus Energetic, Calm, 90s, 2000s and more from your taste. Most of each mix is new every day. Tap Make a mix and type what you want (\"calm 90s tamil\", \"workout rap\") for a mix of your own that refreshes daily too."
+      },
+      {
+        "kind": "better",
+        "title": "Faster search",
+        "text": "Songs, artists and albums show up while you type, and the full results are usually ready by the time you press Search."
+      },
+      {
+        "kind": "better",
+        "title": "Signing in to YouTube Music",
+        "text": "Google refuses the sign-in page less often. If it still says the page \"may not be secure\", hidara says so and offers to try again, or to add playlists by their links instead (Settings › YouTube Music › Add a playlist from a link)."
+      },
+      {
+        "kind": "better",
+        "title": "A tidier About",
+        "text": "The open-source licenses moved to their own page."
+      },
+      {
+        "kind": "new",
         "title": "What's new, after every update",
         "text": "This screen: after each update hidara shows what changed, once."
       }

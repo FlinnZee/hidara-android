@@ -68,6 +68,7 @@ import com.nimaa.hidara.ui.components.Wordmark
 import com.nimaa.hidara.ui.rememberLoad
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.update.UpdateBanner
+import com.nimaa.hidara.ui.mix.MadeForYou
 import com.nimaa.hidara.player.PlayerConnection
 
 /** What a tap on a card does: songs play (and become a radio), the rest open their page. */
@@ -118,6 +119,7 @@ fun HomeScreen(onSearch: () -> Unit, contentPadding: PaddingValues) {
                 Spacer(Modifier.height(28.dp))
             }
         }
+        item(key = "mixes") { MadeForYou(Modifier.padding(bottom = 28.dp)) }
         when (val state = home.state) {
             is Load.Loading -> item { SkeletonRows(8) }
             is Load.Failed -> item {

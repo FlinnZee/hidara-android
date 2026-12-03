@@ -112,6 +112,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.palette)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.work)
 

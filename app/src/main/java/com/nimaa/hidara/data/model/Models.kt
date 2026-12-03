@@ -98,7 +98,15 @@ data class NextPage(
     val songs: List<Song>,
     val lyricsBrowseId: String? = null,
     val relatedBrowseId: String? = null,
+    /** The radio's tuner: "Chill", "Pump-up", "1990s", "Tamil"..., each its own take on the radio. */
+    val tuners: List<Tuner> = emptyList(),
 )
+
+/** One of YouTube Music's radio tuner chips. */
+data class Tuner(val label: String, val playlistId: String, val params: String?)
+
+/** What shows while typing a search: words to search for, and results to open straight away. */
+data class Suggestions(val texts: List<String> = emptyList(), val items: List<MusicItem> = emptyList())
 
 enum class SearchFilter(val params: String?) {
     All(null),

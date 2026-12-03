@@ -16,6 +16,8 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun album(id: String) = controller.navigate("album/$id")
     fun artist(id: String) = controller.navigate("artist/$id")
     fun playlist(id: String) = controller.navigate("playlist/$id")
+    fun mix(id: String) = controller.navigate("mix/$id")
+    fun licenses() = controller.navigate("licenses")
     fun localPlaylist(id: Long) = controller.navigate("local/$id")
     fun settings() = controller.navigate("settings")
     fun effects() = controller.navigate("effects")
@@ -36,11 +38,11 @@ sealed interface Load<out T> {
 
 class Loader<T>(val state: Load<T>, val retry: () -> Unit)
 
-/** Load [block] once per [key]; retry() runs it again. */
+/** Load [block] once per [key]; retry() runs it again. [ready] is a value already at hand, shown without a loading frame. */
 @Composable
-fun <T> rememberLoad(key: Any?, block: suspend () -> T): Loader<T> {
+fun <T> rememberLoad(key: Any?, ready: (() -> T?)? = null, block: suspend () -> T): Loader<T> {
     var attempt by remember(key) { mutableIntStateOf(0) }
-    var state by remember(key) { mutableStateOf<Load<T>>(Load.Loading) }
+    var state by remember(key) { mutableStateOf<Load<T>>(ready?.invoke()?.let { Load.Ready(it) } ?: Load.Loading) }
     LaunchedEffect(key, attempt) {
         if (state !is Load.Ready) state = Load.Loading
         state = try {

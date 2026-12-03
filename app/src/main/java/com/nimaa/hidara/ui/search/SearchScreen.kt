@@ -61,6 +61,7 @@ import com.nimaa.hidara.data.model.PlaylistItem
 import com.nimaa.hidara.data.model.SearchFilter
 import com.nimaa.hidara.data.model.SearchPage
 import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.data.model.Suggestions
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.ui.Load
 import com.nimaa.hidara.ui.LocalNav
@@ -91,6 +92,7 @@ private val FILTERS = listOf(
 @Composable
 fun SearchScreen(contentPadding: PaddingValues) {
     val graph = LocalContext.current.graph
+    val nav = LocalNav.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
@@ -99,7 +101,7 @@ fun SearchScreen(contentPadding: PaddingValues) {
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf(SearchFilter.All) }
     val recent by graph.library.recentSearches.collectAsState(emptyList())
-    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var suggestions by remember { mutableStateOf(Suggestions()) }
 
     fun submit(text: String) {
         val q = text.trim()
@@ -118,15 +120,20 @@ fun SearchScreen(contentPadding: PaddingValues) {
         filter = SearchFilter.All
     }
 
-    // Suggestions as you type, after a short pause
+    // Suggestions and instant results as you type; a longer pause starts the full search,
+    // so it's usually there already when Search is pressed
     LaunchedEffect(query, submitted) {
         if (submitted != null || query.isBlank()) {
-            suggestions = emptyList()
+            suggestions = Suggestions()
             return@LaunchedEffect
         }
-        delay(220)
-        suggestions = runCatching { graph.music.suggestions(query) }.getOrDefault(emptyList())
+        delay(120)
+        suggestions = runCatching { graph.music.suggestions(query) }.getOrDefault(Suggestions())
+        delay(380)
+        graph.music.prefetch(query)
     }
+    // The Songs tab, ready before it's tapped
+    LaunchedEffect(submitted) { submitted?.let { graph.music.prefetch(it, SearchFilter.Songs) } }
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Column(Modifier.padding(horizontal = PageGutter)) {
@@ -179,6 +186,12 @@ fun SearchScreen(contentPadding: PaddingValues) {
                 recent = recent,
                 contentPadding = contentPadding,
                 onPick = ::submit,
+                onItem = { item ->
+                    scope.launch { graph.library.rememberSearch(query.trim()) }
+                    focus.clearFocus(force = true)
+                    view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+                    if (item is Song) graph.player.play(listOf(item)) else openItem(item, nav, graph.player)
+                },
                 onForget = { scope.launch { graph.library.forgetSearch(it) } },
                 onClear = { scope.launch { graph.library.clearSearches() } },
             )
@@ -207,10 +220,11 @@ fun SearchScreen(contentPadding: PaddingValues) {
 @Composable
 private fun Suggestions(
     query: String,
-    suggestions: List<String>,
+    suggestions: Suggestions,
     recent: List<String>,
     contentPadding: PaddingValues,
     onPick: (String) -> Unit,
+    onItem: (MusicItem) -> Unit,
     onForget: (String) -> Unit,
     onClear: () -> Unit,
 ) {
@@ -231,7 +245,9 @@ private fun Suggestions(
                 }
             }
         }
-        items(suggestions.filter { it !in matching }, key = { "s$it" }) { text ->
+        // Songs, artists and albums that already match, first (above the keyboard): one tap plays or opens them
+        items(suggestions.items, key = { "i" + it.id }) { item -> ItemRow(item, onClick = { onItem(item) }) }
+        items(suggestions.texts.filter { it !in matching }, key = { "s$it" }) { text ->
             SuggestionRow(text, R.drawable.ph_magnifying_glass, onClick = { onPick(text) })
         }
     }
@@ -256,7 +272,7 @@ private fun Results(query: String, filter: SearchFilter, contentPadding: Padding
     val nav = LocalNav.current
     val current by graph.player.current.collectAsState()
     val playing by graph.player.isPlaying.collectAsState()
-    val results = rememberLoad(query to filter) { graph.music.search(query, filter) }
+    val results = rememberLoad(query to filter, ready = { graph.music.cached(query, filter) }) { graph.music.search(query, filter) }
     var menuFor by remember { mutableStateOf<Song?>(null) }
     menuFor?.let { SongMenu(it, onDismiss = { menuFor = null }) }
 
