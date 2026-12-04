@@ -1,5 +1,9 @@
 package com.nimaa.hidara.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -97,7 +101,35 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
                     Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
+            // The four things done most, as round buttons
+            val downloading = stringResource(R.string.download_started)
+            val saved = download?.state == DownloadState.Done || download?.state == DownloadState.Running
+            Row(Modifier.fillMaxWidth().padding(horizontal = PageGutter - 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                RoundAction(
+                    if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
+                    stringResource(if (isLiked) R.string.unlike else R.string.like),
+                    active = isLiked,
+                ) { app.launch { setLiked(context, song, !isLiked) }; close() }
+                if (!song.isLocalFile) {
+                    RoundAction(
+                        if (saved) R.drawable.ph_check_circle_fill else R.drawable.ph_download_simple,
+                        stringResource(if (saved) R.string.remove_download else R.string.download),
+                        active = saved,
+                    ) {
+                        if (saved) app.launch { graph.downloads.remove(song.id) } else {
+                            app.launch { graph.downloads.add(listOf(song)) }
+                            say(downloading)
+                        }
+                        close()
+                    }
+                }
+                RoundAction(R.drawable.ph_plus, stringResource(R.string.playlist_short)) { picking = true }
+                if (!song.isLocalFile) {
+                    RoundAction(R.drawable.ph_share_network, stringResource(R.string.share)) { shareSong(context, song); close() }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             val playNext = stringResource(R.string.playing_next)
             val queued = stringResource(R.string.added_to_queue)
             MenuRow(R.drawable.ph_queue, stringResource(R.string.play_next)) {
@@ -106,24 +138,7 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
             MenuRow(R.drawable.ph_list_plus, stringResource(R.string.add_to_queue)) {
                 graph.player.addToQueue(listOf(song)); say(queued); close()
             }
-            MenuRow(R.drawable.ph_plus, stringResource(R.string.add_to_playlist)) { picking = true }
-            MenuRow(
-                if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
-                stringResource(if (isLiked) R.string.unlike else R.string.like),
-            ) {
-                app.launch { setLiked(context, song, !isLiked) }; close()
-            }
             if (!song.isLocalFile) {
-                val downloading = stringResource(R.string.download_started)
-                if (download?.state == DownloadState.Done || download?.state == DownloadState.Running) {
-                    MenuRow(R.drawable.ph_trash, stringResource(R.string.remove_download)) {
-                        app.launch { graph.downloads.remove(song.id) }; close()
-                    }
-                } else {
-                    MenuRow(R.drawable.ph_download_simple, stringResource(R.string.download)) {
-                        app.launch { graph.downloads.add(listOf(song)) }; say(downloading); close()
-                    }
-                }
                 MenuRow(R.drawable.ph_radio, stringResource(R.string.start_radio)) {
                     graph.player.radio(song); close()
                 }
@@ -136,11 +151,27 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
                     nav.artist(artist.id!!); close()
                 }
             }
-            if (!song.isLocalFile) {
-                MenuRow(R.drawable.ph_share_network, stringResource(R.string.share)) { shareSong(context, song); close() }
-            }
             extra?.invoke { close() }
         }
+    }
+}
+
+/** A round button with its label under it, for the song menu's top row. */
+@Composable
+private fun RoundAction(icon: Int, label: String, active: Boolean = false, onClick: () -> Unit) {
+    Column(
+        Modifier.width(80.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (active) hidara.accent.copy(alpha = 0.2f) else hidara.bg2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), null, tint = if (active) hidara.accent else hidara.fg0, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

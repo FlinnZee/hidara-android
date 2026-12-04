@@ -65,4 +65,4 @@ private fun fromBitmap(bitmap: Bitmap, base: CoverColors): CoverColors {
 }
 
 /** Text on an accent fill: the darkest base, unless the accent is dark itself. */
-fun Color.onAccent(): Color = if (ColorUtils.calculateLuminance(toArgb()) > 0.4) Color(0xFF0A0C13) else Color.White
+fun Color.onAccent(): Color = if (ColorUtils.calculateLuminance(toArgb()) > 0.4) Color(0xFF0D0C0B) else Color.White

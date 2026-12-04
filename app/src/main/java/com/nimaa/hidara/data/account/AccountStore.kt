@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,12 @@ data class AccountInfo(val name: String, val handle: String?, val photo: String?
  * The YouTube Music session, kept on this phone only. The cookies are
  * encrypted with a key that never leaves the Android Keystore, so a copy of
  * the app's files alone can't be used to sign in elsewhere.
+ *
+ * It has to survive app updates and the odd bad moment: writes are finished
+ * before signing in returns, the key is never replaced while one exists (a
+ * new key would lock the saved session away for good), a failed read is
+ * retried instead of reading as signed out, and the cookies YouTube refreshes
+ * along the way are kept, so the session doesn't quietly expire.
  */
 class AccountStore(context: Context) {
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
@@ -35,30 +42,83 @@ class AccountStore(context: Context) {
 
     val current: YtmAuth? get() = _auth.value
 
+    init {
+        // A session is saved but couldn't be read just now (the Keystore can be slow right after an
+        // update or at boot): try again shortly rather than treating it as signed out
+        if (_auth.value == null && prefs.contains(COOKIE)) {
+            thread(name = "account-retry", isDaemon = true) {
+                for (wait in listOf(500L, 2_000L, 8_000L, 30_000L)) {
+                    Thread.sleep(wait)
+                    if (_auth.value != null || !prefs.contains(COOKIE)) return@thread
+                    load()?.let {
+                        _auth.value = it
+                        return@thread
+                    }
+                }
+            }
+        }
+    }
+
     fun signIn(cookie: String) {
-        prefs.edit().putString("cookie", encrypt(cookie)).apply()
+        prefs.edit().putString(COOKIE, encrypt(cookie)).commit()
         _auth.value = YtmAuth(cookie)
     }
 
     fun setInfo(info: AccountInfo) {
-        prefs.edit().putString("name", info.name).putString("handle", info.handle).putString("photo", info.photo).apply()
+        prefs.edit().putString("name", info.name).putString("handle", info.handle).putString("photo", info.photo).commit()
         _info.value = info
     }
 
     fun signOut() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
         _auth.value = null
         _info.value = null
     }
 
+    /**
+     * Cookies YouTube sent back with an answer ("Set-Cookie"). Google rotates some of them; keeping
+     * the new values keeps the session alive. Removals are ignored: only signing out ends a session.
+     */
+    @Synchronized
+    fun refresh(setCookies: List<String>) {
+        val current = _auth.value ?: return
+        val updates = setCookies.mapNotNull { header ->
+            val pair = header.substringBefore(';').trim()
+            val name = pair.substringBefore('=', "").trim()
+            val value = pair.substringAfter('=', "").trim()
+            val gone = value.isEmpty() || value == "EXPIRED" || header.contains("Max-Age=0", ignoreCase = true)
+            if (name.isEmpty() || gone) null else name to value
+        }
+        if (updates.isEmpty()) return
+        val cookies = LinkedHashMap<String, String>()
+        current.cookie.split(';').map { it.trim() }.filter { '=' in it }.forEach { cookies[it.substringBefore('=')] = it.substringAfter('=') }
+        var changed = false
+        for ((name, value) in updates) {
+            // Only cookies of the session itself, not every tracking cookie on the way
+            if (name !in cookies && !name.contains("SID") && !name.contains("PAPISID")) continue
+            if (cookies[name] != value) {
+                cookies[name] = value
+                changed = true
+            }
+        }
+        if (!changed) return
+        val merged = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        runCatching { prefs.edit().putString(COOKIE, encrypt(merged)).apply() }
+        _auth.value = YtmAuth(merged)
+    }
+
     private fun load(): YtmAuth? {
-        val stored = prefs.getString("cookie", null) ?: return null
+        val stored = prefs.getString(COOKIE, null) ?: return null
         return runCatching { YtmAuth(decrypt(stored)) }.getOrNull()
     }
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        if (keyStore.containsAlias(ALIAS)) {
+            // Never make a new key while this one exists, even if reading it fails now
+            return (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+                ?: throw IllegalStateException("The account key can't be read right now")
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -85,5 +145,6 @@ class AccountStore(context: Context) {
     companion object {
         private const val ALIAS = "hidara_ytm"
         private const val TRANSFORM = "AES/GCM/NoPadding"
+        private const val COOKIE = "cookie"
     }
 }

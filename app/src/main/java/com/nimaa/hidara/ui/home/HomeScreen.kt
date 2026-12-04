@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,19 @@ fun HomeScreen(onSearch: () -> Unit, contentPadding: PaddingValues) {
     val home = rememberLoad(account?.name) { graph.music.home() }
     var menuFor by remember { mutableStateOf<Song?>(null) }
     menuFor?.let { SongMenu(it, onDismiss = { menuFor = null }) }
+    // Pull down to refresh: YouTube Music's shelves and the mixes
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(home.state) { if (home.state !is Load.Loading) refreshing = false }
 
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            home.retry()
+            graph.mixes.refreshIfStale(force = true)
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(
@@ -104,7 +117,7 @@ fun HomeScreen(onSearch: () -> Unit, contentPadding: PaddingValues) {
                 }
                 PhosphorButton(R.drawable.ph_gear_six, stringResource(R.string.open_settings), nav::settings)
             }
-            Spacer(Modifier.height(20.dp))
+            Greeting(account?.name)
             UpdateBanner(Modifier.padding(bottom = 24.dp))
         }
         if (recent.isNotEmpty()) {
@@ -148,6 +161,7 @@ fun HomeScreen(onSearch: () -> Unit, contentPadding: PaddingValues) {
             }
         }
     }
+    }
 }
 
 /** A shelf of songs laid out four rows deep, scrolling sideways in columns. */
@@ -181,5 +195,27 @@ private fun QuickPicks(shelf: Shelf, onPlay: (Song) -> Unit, onMore: (Song) -> U
                 }
             }
         }
+    }
+}
+
+/** "Good evening", and the person's first name when signed in. */
+@Composable
+private fun Greeting(name: String?) {
+    val hour = remember { java.time.LocalTime.now().hour }
+    val greeting = stringResource(
+        when (hour) {
+            in 5..11 -> R.string.greet_morning
+            in 12..16 -> R.string.greet_afternoon
+            in 17..21 -> R.string.greet_evening
+            else -> R.string.greet_night
+        },
+    )
+    Column(Modifier.padding(start = PageGutter, end = PageGutter, top = 18.dp, bottom = 22.dp)) {
+        Text(
+            listOfNotNull(greeting, name?.substringBefore(' ')?.takeIf { it.isNotBlank() }).joinToString(", "),
+            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(760)),
+            color = hidara.fg0,
+        )
+        Text(stringResource(R.string.greet_line), style = MaterialTheme.typography.bodyMedium, color = hidara.fg2)
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,10 +118,10 @@ fun MiniPlayer(song: Song, onOpen: () -> Unit, modifier: Modifier = Modifier) {
 
     Box(
         modifier
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 18.dp)
             .fillMaxWidth()
             .height(64.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(Brush.horizontalGradient(listOf(colors.deep, hidara.bg1)))
             .clickable(onClick = onOpen)
             .pointerInput(song.id) {
@@ -278,7 +279,15 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.weight(0.4f))
-            PulsingCover(song, playing && prefs.bassPulse, onSwipe = { if (it < 0) player.next() else player.previous() })
+            PlayerCover(
+                song = song,
+                colors = colors,
+                playing = playing,
+                pulse = playing && prefs.bassPulse,
+                style = PlayerStyle.entries.firstOrNull { it.name == prefs.playerStyle } ?: PlayerStyle.Classic,
+                onSwipe = { if (it < 0) player.next() else player.previous() },
+                onSeekBy = { by -> player.seekTo((player.position + by).coerceAtLeast(0)) },
+            )
             Spacer(Modifier.weight(0.5f))
 
             // Title, artist, like
@@ -303,13 +312,20 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
                     )
                 }
                 val isLiked = song.id in liked
-                IconButton(onClick = { scope.launch { setLiked(context, song, !isLiked) } }) {
-                    Icon(
-                        painterResource(if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart),
-                        stringResource(if (isLiked) R.string.unlike else R.string.like),
-                        tint = if (isLiked) colors.accent else hidara.fg1,
-                        modifier = Modifier.size(28.dp),
-                    )
+                var burst by remember { mutableIntStateOf(0) }
+                Box(contentAlignment = Alignment.Center) {
+                    HeartBurst(burst, colors.accent)
+                    IconButton(onClick = {
+                        if (!isLiked) burst++
+                        graph.scope.launch { setLiked(context, song, !isLiked) }
+                    }) {
+                        Icon(
+                            painterResource(if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart),
+                            stringResource(if (isLiked) R.string.unlike else R.string.like),
+                            tint = if (isLiked) colors.accent else hidara.fg1,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
             problem?.let {
@@ -464,47 +480,6 @@ private fun Backdrop(song: Song, colors: CoverColors) {
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.75f to hidara.bg0.copy(alpha = 0.85f), 1f to hidara.bg0)))
     }
-}
-
-/** The cover: swipe it sideways to skip; it gives a little with each bass hit. */
-@Composable
-private fun PulsingCover(song: Song, pulse: Boolean, onSwipe: (Int) -> Unit) {
-    val beat by PlayerHub.pulse.collectAsState()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(beat, pulse) {
-        if (!pulse || SystemClock.elapsedRealtime() - beat > 200) return@LaunchedEffect
-        scale.snapTo(1.025f)
-        scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
-    }
-    var drag by remember(song.id) { mutableStateOf(0f) }
-    val shown by animateFloatAsState(drag, spring(stiffness = Spring.StiffnessMediumLow), label = "drag")
-    val density = LocalDensity.current
-    Cover(
-        song.thumbnail,
-        Modifier
-            .padding(horizontal = 28.dp)
-            .fillMaxWidth()
-            .aspectRatio(1f)
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-                translationX = shown
-                rotationZ = shown / 60f
-                alpha = 1f - (abs(shown) / 1200f).coerceAtMost(0.5f)
-            }
-            .pointerInput(song.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val limit = with(density) { 96.dp.toPx() }
-                        if (abs(drag) > limit) onSwipe(if (drag < 0) -1 else 1)
-                        drag = 0f
-                    },
-                    onDragCancel = { drag = 0f },
-                    onHorizontalDrag = { _, amount -> drag += amount },
-                )
-            },
-        shape = MaterialTheme.shapes.large,
-    )
 }
 
 /** The current lyric line under the controls; tap for the full lyrics. */

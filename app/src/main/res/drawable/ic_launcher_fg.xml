@@ -12,13 +12,13 @@
             <group android:translateX="-480" android:translateY="-534">
                 <!-- A soft halo in place of the desktop icon's glow -->
                 <path
-                    android:strokeColor="#2E9C8CFF"
+                    android:strokeColor="#2EFF9A6A"
                     android:strokeWidth="150"
                     android:strokeLineCap="round"
                     android:pathData="M330,236V790M330,600a140,140 0 0,1 280,0v140" />
                 <group android:pivotX="610" android:pivotY="752" android:rotation="-20">
                     <path
-                        android:fillColor="#2E9C8CFF"
+                        android:fillColor="#2EFF9A6A"
                         android:pathData="M481,752a129,111 0 1,0 258,0a129,111 0 1,0 -258,0z" />
                 </group>
                 <path
@@ -28,8 +28,8 @@
                     <aapt:attr name="android:strokeColor">
                         <gradient android:type="linear" android:startX="280" android:startY="830" android:endX="720" android:endY="230">
                             <item android:offset="0" android:color="#FFFFFFFF" />
-                            <item android:offset="0.55" android:color="#FFE9E4FF" />
-                            <item android:offset="1" android:color="#FFA8F4FF" />
+                            <item android:offset="0.55" android:color="#FFFFE6D6" />
+                            <item android:offset="1" android:color="#FFFFB98A" />
                         </gradient>
                     </aapt:attr>
                 </path>
@@ -38,7 +38,7 @@
                         <aapt:attr name="android:fillColor">
                             <gradient android:type="linear" android:startX="514" android:startY="830" android:endX="706" android:endY="674">
                                 <item android:offset="0" android:color="#FFFFFFFF" />
-                                <item android:offset="1" android:color="#FFE9E4FF" />
+                                <item android:offset="1" android:color="#FFFFE6D6" />
                             </gradient>
                         </aapt:attr>
                     </path>

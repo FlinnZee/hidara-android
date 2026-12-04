@@ -92,7 +92,7 @@ class AppGraph(private val app: Application) {
     val db = HidaraDb.open(app)
     val library = Library(db)
     val account = AccountStore(app)
-    val innerTube = InnerTube(http, auth = { account.current })
+    val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)
     val streams = StreamResolver(
         if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, http) else http,

@@ -155,6 +155,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     )
                 }
                 Toggle(stringResource(R.string.set_autoplay), stringResource(R.string.set_autoplay_body), prefs.autoplay) { set { copy(autoplay = it) } }
+                Toggle(stringResource(R.string.set_skip_silence), stringResource(R.string.set_skip_silence_body), prefs.skipSilence) { set { copy(skipSilence = it) } }
             }
         }
 
@@ -198,6 +199,22 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         // Look
         item {
             Section(stringResource(R.string.set_look)) {
+                Card {
+                    Text(stringResource(R.string.set_player_style), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
+                    Text(stringResource(R.string.set_player_style_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+                    Spacer(Modifier.height(10.dp))
+                    val styles = listOf("Classic" to R.string.player_style_classic, "Vinyl" to R.string.player_style_vinyl)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        styles.forEachIndexed { i, (value, label) ->
+                            SegmentedButton(
+                                selected = prefs.playerStyle == value,
+                                onClick = { set { copy(playerStyle = value) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, styles.size),
+                                colors = segmentColors(),
+                            ) { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                }
                 Toggle(stringResource(R.string.set_cover_colors), stringResource(R.string.set_cover_colors_body), prefs.coverColors) { set { copy(coverColors = it) } }
                 Toggle(stringResource(R.string.set_pure_black), stringResource(R.string.set_pure_black_body), prefs.pureBlack) { set { copy(pureBlack = it) } }
             }

@@ -49,6 +49,8 @@ class InnerTube(
     private val http: OkHttpClient,
     private val auth: () -> YtmAuth? = { null },
     private val locale: Locale = Locale.getDefault(),
+    /** Cookies YouTube set on a signed-in answer. */
+    private val onCookies: (List<String>) -> Unit = {},
 ) {
     /** YouTube's anonymous session id; sent back so results stay consistent. */
     @Volatile var visitorData: String? = null
@@ -101,6 +103,8 @@ class InnerTube(
             }
             .build()
         http.newCall(request).execute().use { response ->
+            // Google refreshes some session cookies as it answers; keep them so the session lasts
+            if (request.header("Cookie") != null) response.headers("Set-Cookie").takeIf { it.isNotEmpty() }?.let(onCookies)
             val text = response.body.string()
             if (!response.isSuccessful) {
                 throw InnerTubeException("YouTube Music answered ${response.code} to $endpoint", response.code)

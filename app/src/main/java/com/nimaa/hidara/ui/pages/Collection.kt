@@ -24,6 +24,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -76,9 +87,31 @@ fun CollectionHeader(
     onSubtitle: (() -> Unit)? = null,
     /** Drawn in place of [cover] (a mix's four covers). */
     art: (@Composable () -> Unit)? = null,
+    /** The image blurred behind the header; the cover unless given. */
+    backdrop: String? = cover,
     actions: @Composable () -> Unit = {},
 ) {
-    Column(modifier.padding(horizontal = PageGutter)) {
+    Box(modifier) {
+        // The artwork, blurred and fading into the page behind the header
+        if (backdrop != null) {
+            val blurs = android.os.Build.VERSION.SDK_INT >= 31
+            AsyncImage(
+                backdrop, null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        alpha = if (blurs) 0.55f else 0.22f
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.2f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                    }
+                    .blur(70.dp, BlurredEdgeTreatment.Unbounded),
+            )
+        }
+    Column(Modifier.padding(horizontal = PageGutter)) {
         if (art != null) art() else Cover(cover, Modifier.size(220.dp), shape = coverShape)
         Spacer(Modifier.height(20.dp))
         Text(title, style = CollectionTitle, color = hidara.fg0, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -113,6 +146,7 @@ fun CollectionHeader(
             actions()
         }
         Spacer(Modifier.height(12.dp))
+    }
     }
 }
 

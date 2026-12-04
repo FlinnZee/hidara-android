@@ -85,10 +85,10 @@ class Mixes(
     fun get(id: String): Mix? = _mixes.value.firstOrNull { it.id == id }
 
     /** Home opened: show the saved mixes, and remake them once a day. */
-    fun refreshIfStale() {
+    fun refreshIfStale(force: Boolean = false) {
         scope.launch {
             load()
-            if (builtDay != today() || _mixes.value.isEmpty()) rebuild()
+            if (force || builtDay != today() || _mixes.value.isEmpty()) rebuild()
         }
     }
 
@@ -161,7 +161,32 @@ class Mixes(
         val moods = moodMixes(day, tuners)
         val customs = customAsks().map { (id, ask) -> async { runCatching { buildCustom(id, ask, previous(id)) }.getOrNull() } }
             .awaitAll().filterNotNull()
-        dailies.map { it.first } + moods + customs
+        val local = localMixes(now)
+        dailies.map { it.first } + local + moods + customs
+    }
+
+    /**
+     * Two mixes made only from the person's own plays, no network needed:
+     * On repeat (what they've played most this month) and Rediscover (old
+     * favourites they haven't played for a month or more).
+     */
+    private suspend fun localMixes(now: Long): List<Mix> {
+        val out = mutableListOf<Mix>()
+        val month = db.plays().songStats(now - 30L * DAY_MS, now + DAY_MS)
+        val onRepeat = db.songs().getAll(month.filter { it.plays >= 2 }.map { it.songId }.take(60))
+            .map { it.toSong() }.filterNot { it.isLocalFile }
+            .sortedByDescending { song -> month.firstOrNull { it.songId == song.id }?.plays ?: 0 }
+            .take(MIX_SIZE)
+        if (onRepeat.size >= 8) out += Mix("on-repeat", MixKind.Daily, "On repeat", artistLine(onRepeat), onRepeat)
+        val year = db.plays().songStats(now - 365L * DAY_MS, now - 30L * DAY_MS)
+        val playedLately = month.map { it.songId }.toSet()
+        val forgotten = year.filter { it.plays >= 2 && it.songId !in playedLately }
+        val rediscover = db.songs().getAll(forgotten.map { it.songId }.take(80))
+            .map { it.toSong() }.filterNot { it.isLocalFile }
+            .shuffled(java.util.Random(today()))
+            .take(MIX_SIZE)
+        if (rediscover.size >= 8) out += Mix("rediscover", MixKind.Daily, "Rediscover", artistLine(rediscover), rediscover)
+        return out
     }
 
     /** One mix per favourite artist; also returns the radio tuners found on the way. */

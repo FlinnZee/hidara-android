@@ -56,6 +56,8 @@ import kotlinx.coroutines.launch
 @UnstableApi
 class PlaybackService : MediaSessionService() {
     companion object {
+        private const val SLEEP_FADE_MS = 60_000L
+
         /** Whether music is playing right now; an update never installs over it. */
         @Volatile
         var playing = false
@@ -78,6 +80,8 @@ class PlaybackService : MediaSessionService() {
 
     private var levelGain = 1f
     private var fadeGain = 1f
+    /** The sleep timer's wind-down over its last minute. */
+    private var sleepGain = 1f
     private val loudness = ConcurrentHashMap<String, Float>()
 
     /** Measured time from decoding to hearing, for lining the beat up with the sound. */
@@ -265,6 +269,21 @@ class PlaybackService : MediaSessionService() {
                     if (now >= at) {
                         PlayerHub.sleepAt.value = null
                         player.pause()
+                        sleepGain = 1f
+                        applyVolume()
+                    } else {
+                        // The last minute winds down instead of stopping dead
+                        val left = at - now
+                        val gain = if (left < SLEEP_FADE_MS) (left.toFloat() / SLEEP_FADE_MS).coerceIn(0f, 1f) else 1f
+                        if (gain != sleepGain) {
+                            sleepGain = gain
+                            applyVolume()
+                        }
+                    }
+                } ?: run {
+                    if (sleepGain != 1f) {
+                        sleepGain = 1f
+                        applyVolume()
                     }
                 }
                 calibrate()
@@ -295,11 +314,12 @@ class PlaybackService : MediaSessionService() {
         val settings = if (p.fxOn) FxSettings.decode(p.fx) else FxSettings.FLAT
         fx.settings = settings
         player.playbackParameters = PlaybackParameters(settings.playbackSpeed, settings.playbackPitch)
+        if (player.skipSilenceEnabled != p.skipSilence) player.skipSilenceEnabled = p.skipSilence
         effects?.apply(p)
     }
 
     private fun applyVolume() {
-        player.volume = (levelGain * fadeGain).coerceIn(0f, 1f)
+        player.volume = (levelGain * fadeGain * sleepGain).coerceIn(0f, 1f)
     }
 
     /**

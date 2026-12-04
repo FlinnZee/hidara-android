@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The night plate with its aurora, as in the desktop icon (scripts/make-icon.cjs). -->
+<!-- The night plate with its ember glow (Android's colours; the desktop icon keeps its aurora). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -9,32 +9,32 @@
     <path android:pathData="M0,0h1024v1024h-1024z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="1024" android:endY="1024">
-                <item android:offset="0" android:color="#FF1B1538" />
-                <item android:offset="1" android:color="#FF0A0914" />
+                <item android:offset="0" android:color="#FF26170F" />
+                <item android:offset="1" android:color="#FF0B0908" />
             </gradient>
         </aapt:attr>
     </path>
     <path android:pathData="M0,0h1024v1024h-1024z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="150" android:centerY="920" android:gradientRadius="780">
-                <item android:offset="0" android:color="#FF7850FF" />
-                <item android:offset="1" android:color="#007850FF" />
+                <item android:offset="0" android:color="#FFFF6A2E" />
+                <item android:offset="1" android:color="#00FF6A2E" />
             </gradient>
         </aapt:attr>
     </path>
     <path android:pathData="M0,0h1024v1024h-1024z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="920" android:centerY="120" android:gradientRadius="700">
-                <item android:offset="0" android:color="#CC22D3EE" />
-                <item android:offset="1" android:color="#0022D3EE" />
+                <item android:offset="0" android:color="#CCFFB547" />
+                <item android:offset="1" android:color="#00FFB547" />
             </gradient>
         </aapt:attr>
     </path>
     <path android:pathData="M0,0h1024v1024h-1024z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="860" android:centerY="900" android:gradientRadius="460">
-                <item android:offset="0" android:color="#80FF4FB8" />
-                <item android:offset="1" android:color="#00FF4FB8" />
+                <item android:offset="0" android:color="#80FF3D5A" />
+                <item android:offset="1" android:color="#00FF3D5A" />
             </gradient>
         </aapt:attr>
     </path>

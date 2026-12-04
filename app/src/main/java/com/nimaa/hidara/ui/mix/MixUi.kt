@@ -287,6 +287,7 @@ fun MixScreen(id: String, contentPadding: PaddingValues) {
                 onPlay = { graph.player.play(songs, source = mix.title) },
                 onShuffle = { graph.player.play(songs, source = mix.title, shuffle = true) },
                 art = { MixCover(mix, Modifier.size(220.dp), big = true) },
+                backdrop = songs.firstOrNull { it.thumbnail != null }?.thumbnail,
             ) {
                 HeaderIcon(R.drawable.ph_plus, stringResource(R.string.save_playlist), {
                     scope.launch {

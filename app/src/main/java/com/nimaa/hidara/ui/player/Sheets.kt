@@ -170,6 +170,7 @@ fun QueueSheet(onDismiss: () -> Unit) {
                                     entry.song,
                                     onClick = { player.skipTo(entry.index) },
                                     modifier = Modifier.background(hidara.bg1),
+                                    swipeToQueue = false,
                                     isCurrent = isCurrent,
                                     isPlaying = playing,
                                     onMore = { menuFor = entry },

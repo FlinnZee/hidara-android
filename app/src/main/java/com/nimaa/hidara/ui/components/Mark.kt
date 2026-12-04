@@ -48,8 +48,8 @@ fun Mark(modifier: Modifier = Modifier, size: Dp = 28.dp, ink: Brush = MarkInk) 
 
 val MarkInk = Brush.linearGradient(
     0f to Color(0xFFFFFFFF),
-    0.55f to Color(0xFFE9E4FF),
-    1f to Color(0xFFA8F4FF),
+    0.55f to Color(0xFFFFE6D6),
+    1f to Color(0xFFFFB98A),
     start = Offset(280f, 830f),
     end = Offset(720f, 230f),
 )

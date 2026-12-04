@@ -1,5 +1,13 @@
 package com.nimaa.hidara.ui.components
 
+import kotlinx.coroutines.launch
+import com.nimaa.hidara.graph
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -102,7 +110,62 @@ fun SongRow(
     isPlaying: Boolean = false,
     leading: String? = null,
     onMore: (() -> Unit)? = null,
+    /** Swipe right to add the song to the queue (off where a swipe means something else). */
+    swipeToQueue: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+) {
+    if (!swipeToQueue) {
+        SongRowContent(song, onClick, modifier, isCurrent, isPlaying, leading, onMore, trailing)
+        return
+    }
+    val graph = LocalContext.current.graph
+    val toast = LocalToast.current
+    val haptics = LocalHapticFeedback.current
+    val queued = stringResource(R.string.added_to_queue)
+    @Suppress("DEPRECATION")
+    val swipe = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                graph.player.addToQueue(listOf(song))
+                graph.scope.launch { toast.showSnackbar(queued) }
+            }
+            // Always spring back: the row stays where it is
+            false
+        },
+        positionalThreshold = { it * 0.28f },
+    )
+    SwipeToDismissBox(
+        state = swipe,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            val reach = (swipe.progress * 3f).coerceIn(0f, 1f)
+            Box(
+                Modifier.fillMaxSize().background(hidara.accent.copy(alpha = 0.12f + 0.2f * reach)).padding(horizontal = PageGutter),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ph_list_plus), null, tint = hidara.fg0, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.add_to_queue), style = MaterialTheme.typography.labelLarge, color = hidara.fg0)
+                }
+            }
+        },
+    ) {
+        SongRowContent(song, onClick, modifier.background(hidara.bg0), isCurrent, isPlaying, leading, onMore, trailing)
+    }
+}
+
+@Composable
+private fun SongRowContent(
+    song: Song,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    leading: String?,
+    onMore: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
 ) {
     Row(
         modifier = modifier
@@ -138,8 +201,22 @@ fun SongRow(
                 if (song.isVideo) stringResource(R.string.kind_video) else null,
                 song.artistLine.ifEmpty { null },
             ).joinToString(" · ")
-            if (sub.isNotEmpty()) {
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty() || song.explicit) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song.explicit) {
+                        Text(
+                            "E",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = hidara.bg0,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(hidara.fg2)
+                                .padding(horizontal = 4.dp),
+                        )
+                    }
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         trailing?.invoke()

@@ -1,5 +1,56 @@
 [
   {
+    "version": "0.5.0",
+    "date": "2026-12-04",
+    "items": [
+      {
+        "kind": "new",
+        "title": "A new look: Ember",
+        "text": "hidara has new colours: warm, near-black surfaces with an ember orange and amber, the icon included. Pages rise into place, and album, playlist and mix pages have their cover blurred softly behind the top."
+      },
+      {
+        "kind": "new",
+        "title": "A floating dock",
+        "text": "The tabs sit in a floating dock. The highlight glides from tab to tab, and the dock steps aside while you scroll down a page, then comes back when you scroll up."
+      },
+      {
+        "kind": "new",
+        "title": "A livelier Now Playing",
+        "text": "A glow in the cover's own colours sits under it and swells with the bass. The cover drifts slowly while the music plays and fades into the next song. Double-tap the left or right of the cover to go back or ahead 10 seconds. Liking a song sends up a burst of hearts. In Settings › Look, the Vinyl style turns the cover into a spinning record."
+      },
+      {
+        "kind": "new",
+        "title": "Swipe to queue",
+        "text": "Swipe any song to the right to add it to the queue."
+      },
+      {
+        "kind": "new",
+        "title": "On repeat and Rediscover",
+        "text": "Two more mixes on Home: what you've played most this month, and old favourites you haven't heard in a while."
+      },
+      {
+        "kind": "better",
+        "title": "The song menu",
+        "text": "Like, Download, Playlist and Share are now round buttons at the top of every song's menu."
+      },
+      {
+        "kind": "better",
+        "title": "Home says hello",
+        "text": "Home greets you by the time of day (and your name when you're signed in). Pull down to refresh it and your mixes."
+      },
+      {
+        "kind": "better",
+        "title": "Sleep timer winds down",
+        "text": "The music fades out over the last minute instead of stopping dead. There's also Skip silence in Settings › Playback, and explicit songs are marked with an E."
+      },
+      {
+        "kind": "fixed",
+        "title": "Staying signed in",
+        "text": "After an update, some people found themselves signed out of YouTube Music. hidara now finishes saving your sign-in, keeps the refreshed sign-in YouTube hands back, and tries again instead of giving up if your phone's secure storage is slow to answer."
+      }
+    ]
+  },
+  {
     "version": "0.4.1",
     "date": "2026-12-04",
     "items": [

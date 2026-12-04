@@ -42,6 +42,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +129,13 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val nav = remember(navController) { Nav(navController) { playerOpen = true } }
+    // The dock steps aside while a page scrolls down and comes back on the way up
+    var dockShown by remember { mutableStateOf(true) }
+    val dockScroll = remember { DockScroll { dockShown = it } }
+    val dockHidden by androidx.compose.animation.core.animateFloatAsState(
+        if (dockShown) 0f else 1f, androidx.compose.animation.core.tween(Motion.MEDIUM), label = "dock",
+    )
+    LaunchedEffect(route) { dockShown = true }
 
     LaunchedEffect(Unit) {
         graph.player.connect()
@@ -209,17 +219,24 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                 },
                 bottomBar = {
                     if (route != "signin") {
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val away = with(density) { (DockHeight + 10.dp).toPx() } +
+                            WindowInsets.navigationBars.getBottom(density)
                         // Lists fade out under the floating player instead of showing around its edges
                         Column(
-                            Modifier.background(
-                                Brush.verticalGradient(0f to Color.Transparent, 0.3f to hidara.bg0.copy(alpha = 0.92f), 1f to hidara.bg0),
-                            ),
+                            Modifier
+                                .graphicsLayer { translationY = dockHidden * away }
+                                .background(
+                                    Brush.verticalGradient(0f to Color.Transparent, 0.3f to hidara.bg0.copy(alpha = 0.9f), 1f to hidara.bg0),
+                                ),
                         ) {
                             current?.let { song ->
-                                MiniPlayer(song, onOpen = { playerOpen = true })
-                                Spacer(Modifier.height(6.dp))
+                                // With the dock away the player drops into its place, still above the system bar
+                                val inset = WindowInsets.navigationBars.getBottom(density).toFloat()
+                                MiniPlayer(song, onOpen = { playerOpen = true }, modifier = Modifier.graphicsLayer { translationY = -dockHidden * inset })
+                                Spacer(Modifier.height(8.dp))
                             }
-                            TabBar(current = Tab.entries.firstOrNull { it.route == route } ?: tab, onSelect = ::openTab)
+                            Dock(current = Tab.entries.firstOrNull { it.route == route } ?: tab, onSelect = ::openTab)
                         }
                     }
                 },
@@ -227,8 +244,8 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                 NavHost(
                     navController = navController,
                     startDestination = Tab.Home.route,
-                    modifier = Modifier.fillMaxSize(),
-                    enterTransition = { fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) },
+                    modifier = Modifier.fillMaxSize().nestedScroll(dockScroll),
+                    enterTransition = { fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) + androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.easeOut)) { it / 24 } },
                     exitTransition = { fadeOut(tween(Motion.SHORT)) },
                 ) {
                     composable(Tab.Home.route) { HomeScreen(onSearch = { openTab(Tab.Search) }, contentPadding = padding) }
@@ -282,31 +299,5 @@ private fun openLink(uri: Uri, nav: Nav, play: (String) -> Unit) {
         path.startsWith("/playlist") && list != null -> nav.playlist(list)
         path.startsWith("/browse/MPREb") -> nav.album(path.removePrefix("/browse/"))
         path.startsWith("/channel/") -> nav.artist(path.removePrefix("/channel/"))
-    }
-}
-
-/** The selected tab sits on a white pill that grows out of its icon. */
-@Composable
-private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
-    Column {
-        HorizontalDivider(thickness = Dp.Hairline, color = hidara.line)
-        NavigationBar(containerColor = hidara.bg0, tonalElevation = 0.dp) {
-            Tab.entries.forEach { tab ->
-                val selected = current == tab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelect(tab) },
-                    icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
-                    label = { Text(stringResource(tab.label)) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = hidara.bg0,
-                        selectedTextColor = hidara.fg0,
-                        indicatorColor = hidara.fg0,
-                        unselectedIconColor = hidara.fg2,
-                        unselectedTextColor = hidara.fg2,
-                    ),
-                )
-            }
-        }
     }
 }
