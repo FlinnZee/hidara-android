@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.6.1",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "better",
+        "title": "Lyrics read more reliably",
+        "text": "Word-timed lyrics are read more carefully, and song credits at the start and end of some lyrics no longer show up as sung lines."
+      },
+      {
+        "kind": "better",
+        "title": "A tidier About",
+        "text": "The open-source licenses list is up to date."
+      }
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-12-05",
     "items": [

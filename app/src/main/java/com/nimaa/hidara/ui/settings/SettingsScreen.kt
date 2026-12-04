@@ -368,7 +368,6 @@ fun LicensesScreen() {
     val nav = LocalNav.current
     val parts = listOf(
         "NewPipe Extractor" to "GPL-3.0",
-        "Lyrics sources and the look, after BitChord" to "GPL-3.0",
         "AndroidX Media3, Jetpack Compose, Room, WorkManager, DataStore, WebKit" to "Apache-2.0",
         "OkHttp" to "Apache-2.0",
         "Coil" to "Apache-2.0",

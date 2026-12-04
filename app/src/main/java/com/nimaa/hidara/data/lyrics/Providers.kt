@@ -1,13 +1,11 @@
 package com.nimaa.hidara.data.lyrics
 
 /*
- * The lyric providers beyond LRCLIB and YouTube Music. Which hosts to ask, and
- * how each answers, follows BitChord (github.com/kushagrasinghx/BitChord,
- * GPL-3.0), which leans on the same community services:
+ * The lyric sources beyond LRCLIB and YouTube Music:
  *
- *  - BetterLyrics: Apple Music's own TTML, word by word, keyed on name and length.
- *  - LyricsPlus: the YouLy+ backend (Apple, QQ, Musixmatch), syllable timed, on
- *    volunteer mirrors that come and go, so every mirror is asked at once.
+ *  - BetterLyrics: word-timed TTML for a song's name and length.
+ *  - LyricsPlus: syllable-timed lyrics, served from several mirrors that come
+ *    and go, so every mirror is asked at once.
  *  - KuGou: line timed, a big catalogue with many tracks the others lack.
  *  - Unison: contributed by listeners; thin, but sometimes the only one.
  *  - SimpMusic: matched on the YouTube video id, so never the wrong edit.
@@ -92,122 +90,120 @@ object LrcWriter {
     }
 }
 
-/** Apple Music's word-timed TTML, as LRC lines. Background vocals and translations are left out. */
+/**
+ * Word-timed TTML as timed lines. Each <p> is a line; the timed <span>s in it
+ * are syllables, and a word is a run of them with no space in between ("e" +
+ * "nough"). Translations, romanisations and backing vocals are left out.
+ */
 object Ttml {
-    fun parse(ttml: String): List<TimedLine> = runCatching {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = false
-            // From a third-party host: resolve nothing the document asks for. Each is optional per parser.
-            listOf(
-                "http://apache.org/xml/features/disallow-doctype-decl" to true,
-                "http://xml.org/sax/features/external-general-entities" to false,
-                "http://xml.org/sax/features/external-parameter-entities" to false,
-                XMLConstants.FEATURE_SECURE_PROCESSING to true,
-            ).forEach { (feature, value) -> runCatching { setFeature(feature, value) } }
-            runCatching { isExpandEntityReferences = false }
-        }
-        val document = factory.newDocumentBuilder().parse(InputSource(StringReader(ttml)))
-        val paragraphs = document.getElementsByTagName("p")
-        (0 until paragraphs.length).mapNotNull { i -> line(paragraphs.item(i) as? Element ?: return@mapNotNull null) }
-            .sortedBy { it.start }
-    }.getOrDefault(emptyList())
+    private val SKIPPED = setOf("x-translation", "x-roman", "x-bg")
 
-    private fun Element.attr(name: String): String {
-        getAttribute(name).takeIf { it.isNotEmpty() }?.let { return it }
-        val local = name.substringAfter(':')
-        val all = attributes ?: return ""
+    fun parse(ttml: String): List<TimedLine> {
+        val doc = runCatching { builder().parse(InputSource(StringReader(ttml))) }.getOrNull() ?: return emptyList()
+        val paragraphs = doc.getElementsByTagName("p")
+        val lines = ArrayList<TimedLine>(paragraphs.length)
+        for (i in 0 until paragraphs.length) {
+            val p = paragraphs.item(i) as? Element ?: continue
+            readLine(p)?.let(lines::add)
+        }
+        return lines.sortedBy { it.start }
+    }
+
+    /** A parser that fetches nothing a document points at; each setting is tried on its own, as parsers differ. */
+    private fun builder() = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = false
+        for ((feature, on) in listOf(
+            XMLConstants.FEATURE_SECURE_PROCESSING to true,
+            "http://apache.org/xml/features/disallow-doctype-decl" to true,
+            "http://xml.org/sax/features/external-general-entities" to false,
+            "http://xml.org/sax/features/external-parameter-entities" to false,
+        )) runCatching { setFeature(feature, on) }
+        runCatching { isExpandEntityReferences = false }
+    }.newDocumentBuilder()
+
+    /** An attribute by its name without a prefix ("role" finds ttm:role), however the parser stored it. */
+    private fun Element.named(local: String): String? {
+        val all = attributes ?: return null
         for (i in 0 until all.length) {
-            val a = all.item(i) ?: continue
-            if (a.nodeName == name || a.nodeName == local || a.localName == local) return a.nodeValue.orEmpty()
+            val attribute = all.item(i) ?: continue
+            if (attribute.nodeName.substringAfter(':') == local) return attribute.nodeValue
         }
-        return ""
+        return null
     }
 
-    private sealed interface Piece {
-        data class Text(val text: String) : Piece
-        data class Timed(val text: String, val start: Long, val end: Long) : Piece
+    /** Collects syllables into words as the line is read. */
+    private class Words {
+        val done = ArrayList<TimedWord>()
+        private val text = StringBuilder()
+        private var start = -1L
+        private var end = -1L
+
+        fun close() {
+            val word = text.toString().trim()
+            if (word.isNotEmpty() && start >= 0) done += TimedWord(word, start, end)
+            text.setLength(0)
+            start = -1
+        }
+
+        fun syllable(piece: String, from: Long, to: Long) {
+            if (piece.first().isWhitespace()) close()
+            if (start < 0) start = from
+            text.append(piece.trim())
+            end = to
+            if (piece.last().isWhitespace()) close()
+        }
+
+        /** Text between spans: a space ends the word, anything else (a comma) sticks to it. */
+        fun between(piece: String) {
+            if (piece.isBlank()) close() else if (start >= 0) text.append(piece.trim())
+        }
     }
 
-    private fun line(p: Element): TimedLine? {
-        val pieces = mutableListOf<Piece>()
-        collect(p, pieces)
-        val words = words(pieces)
-        val begin = time(p.getAttribute("begin"))
-        if (words.isEmpty()) {
+    private fun readLine(p: Element): TimedLine? {
+        val words = Words()
+        walk(p, words)
+        words.close()
+        val begin = p.named("begin")?.let(::time)
+        if (words.done.isEmpty()) {
+            // Timed by the line only
             val text = p.textContent?.trim().orEmpty()
-            if (text.isEmpty() || begin == null) return null
-            return TimedLine(begin, text)
+            return if (text.isEmpty() || begin == null) null else TimedLine(begin, text)
         }
-        return TimedLine(minOf(begin ?: words.first().start, words.first().start), words.joinToString(" ") { it.text }, words)
+        val first = words.done.first().start
+        return TimedLine(minOf(begin ?: first, first), words.done.joinToString(" ") { it.text }, words.done)
     }
 
-    private fun collect(node: Node, out: MutableList<Piece>) {
-        val children = node.childNodes
-        for (i in 0 until children.length) {
-            when (val child = children.item(i)) {
-                is Element -> {
-                    val role = child.attr("ttm:role")
-                    // Translations, romanisation and the answering voice aren't this line's words
-                    if (role == "x-translation" || role == "x-roman" || role == "x-bg") continue
-                    val begin = time(child.getAttribute("begin"))
-                    val end = time(child.getAttribute("end"))
-                    if (begin != null && end != null && !timedChild(child)) out += Piece.Timed(child.textContent.orEmpty(), begin, end)
-                    else collect(child, out)
+    private fun walk(node: Node, words: Words) {
+        var child = node.firstChild
+        while (child != null) {
+            if (child is Element) {
+                if (child.named("role") !in SKIPPED) {
+                    val from = child.named("begin")?.let(::time)
+                    val to = child.named("end")?.let(::time)
+                    if (from != null && to != null && !hasTimedInside(child)) {
+                        child.textContent?.takeIf { it.isNotBlank() }?.let { words.syllable(it, from, to) }
+                    } else {
+                        walk(child, words)
+                    }
                 }
-                else -> if (child.nodeType == Node.TEXT_NODE) child.textContent?.takeIf { it.isNotEmpty() }?.let { out += Piece.Text(it) }
+            } else if (child.nodeType == Node.TEXT_NODE) {
+                words.between(child.nodeValue.orEmpty())
             }
+            child = child.nextSibling
         }
     }
 
-    private fun timedChild(e: Element): Boolean {
-        val children = e.childNodes
-        for (i in 0 until children.length) {
-            val c = children.item(i) as? Element ?: continue
-            if (c.getAttribute("begin").isNotEmpty() || timedChild(c)) return true
-        }
-        return false
+    private fun hasTimedInside(element: Element): Boolean {
+        val inside = element.getElementsByTagName("*")
+        return (0 until inside.length).any { (inside.item(it) as? Element)?.named("begin") != null }
     }
 
-    /** Syllables glued into words: whitespace, not the span edge, ends a word ("e" + "nough"). */
-    private fun words(pieces: List<Piece>): List<TimedWord> {
-        val out = mutableListOf<TimedWord>()
-        val current = StringBuilder()
-        var start = 0L
-        var end = 0L
-        var timed = false
-        fun flush() {
-            val text = current.toString().trim()
-            current.setLength(0)
-            if (text.isNotEmpty() && timed) out += TimedWord(text, start, end)
-            timed = false
-        }
-        for (piece in pieces) when (piece) {
-            is Piece.Text -> if (piece.text.isBlank()) flush() else if (timed) current.append(piece.text.trim())
-            is Piece.Timed -> {
-                if (piece.text.isBlank()) continue
-                if (piece.text.first().isWhitespace()) flush()
-                if (current.isEmpty()) start = piece.start
-                current.append(piece.text.trim())
-                end = piece.end
-                timed = true
-                if (piece.text.last().isWhitespace()) flush()
-            }
-        }
-        flush()
-        return out
-    }
-
-    /** 27.395, 1:05.20, 1:02:03.4, 500ms or 2.5s, in milliseconds. */
+    /** Clock values in milliseconds: 27.395, 1:05.20, 1:02:03.4, 500ms or 2.5s. */
     fun time(value: String?): Long? {
-        val raw = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (raw.endsWith("ms")) return raw.dropLast(2).toDoubleOrNull()?.toLong()
-        val parts = raw.removeSuffix("s").split(':').map { it.toDoubleOrNull() ?: return null }
-        val seconds = when (parts.size) {
-            1 -> parts[0]
-            2 -> parts[0] * 60 + parts[1]
-            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
-            else -> return null
-        }
+        val raw = value?.trim()?.ifEmpty { null } ?: return null
+        if (raw.endsWith("ms")) return raw.removeSuffix("ms").toDoubleOrNull()?.toLong()
+        var seconds = 0.0
+        for (part in raw.removeSuffix("s").split(':')) seconds = seconds * 60 + (part.toDoubleOrNull() ?: return null)
         return (seconds * 1000).toLong()
     }
 }
@@ -386,26 +382,28 @@ class KuGou(private val http: LyricsHttp) {
     private fun String.stripBrackets() = replace(Regex("""[(（].*?[)）]"""), "").trim().ifBlank { this }
 
     companion object {
-        private val STAMPED = Regex("""\[\d{2}:\d{2}\.\d{2,3}].*""")
-        private val CREDIT = Regex(""".+][^\[]+[:：].+""")
-        private val STAMP = Regex("""\[\d{2}:\d{2}\.\d{2,3}]""")
+        private val STAMP = Regex("""\[\d{1,3}:\d{2}[.:]\d{2,3}]""")
+        /** "作词 : Name", "Composer: Name", "Mixed by: Name": a short label, a colon, a name. */
+        private val LABEL = Regex("""^[^:：]{1,16}\s*[:：]\s*\S""")
+        /** The title line some files open with: "Artist - Song". */
+        private val TITLE = Regex("""^.+\s-\s.+$""")
 
-        /** Songwriter, composer and arranger lines at either end aren't sung; cut them (within 30 lines of each end). */
+        /** Credits and the title line at either end of a file aren't sung; they go. Never more than a dozen lines from each end. */
         fun stripCredits(lrc: String): String {
-            val lines = lrc.lineSequence().filter { STAMPED.matches(it) }.toList()
-            if (lines.isEmpty()) return ""
-            // Never more than the first or last third, so a short file can't lose its words
-            val head = (minOf(30, lines.size / 3) downTo 0).firstOrNull { CREDIT.matches(lines[it]) }?.plus(1) ?: 0
-            val body = lines.drop(head)
-            if (body.isEmpty()) return ""
-            val tail = (0..minOf(30, body.size / 3)).firstOrNull { CREDIT.matches(body[body.lastIndex - it]) }?.plus(1) ?: 0
-            return body.dropLast(tail).joinToString("\n")
+            val rows = lrc.lineSequence().map { it.trim() }.filter { STAMP.containsMatchIn(it) }.toList()
+            fun sung(row: String) = row.replace(STAMP, "").trim()
+            fun credit(row: String, opening: Boolean) = sung(row).let { it.isEmpty() || LABEL.containsMatchIn(it) || (opening && TITLE.matches(it)) }
+            var from = 0
+            while (from < rows.size && from < 12 && credit(rows[from], from == 0)) from++
+            var to = rows.size
+            while (to > from && rows.size - to < 12 && credit(rows[to - 1], false)) to--
+            return rows.subList(from, to).joinToString("\n")
         }
 
-        /** KuGou answers "纯音乐，请欣赏" (instrumental, enjoy) for songs it has no words for. */
+        /** For a song without words KuGou sends a one-line "纯音乐，请欣赏" (instrumental, enjoy). */
         fun isInstrumentalNotice(lrc: String): Boolean {
-            val sung = lrc.lineSequence().map { it.replace(STAMP, "").trim() }.filter { it.isNotEmpty() }.toList()
-            return sung.isNotEmpty() && sung.all { Regex("纯音乐.*欣赏").containsMatchIn(it) }
+            val said = lrc.lineSequence().map { it.replace(STAMP, "").trim() }.filter { it.isNotEmpty() }.toList()
+            return said.isNotEmpty() && said.all { "纯音乐" in it }
         }
     }
 }
