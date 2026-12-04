@@ -51,6 +51,17 @@ class PlayerConnection(private val context: Context) {
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
     val position: Long get() = controller?.currentPosition ?: 0L
+
+    /** Playback speed (1 = normal), for clocks that run between position readings. */
+    val speed: Float get() = controller?.playbackParameters?.speed ?: 1f
+
+    /**
+     * Counts seeks, skips and restarts: anything after which the position may
+     * legitimately go backwards. Clocks that smooth the position watch it.
+     */
+    @Volatile
+    var jumps: Int = 0
+        private set
     val buffered: Long get() = controller?.bufferedPosition ?: 0L
 
     fun connect() {
@@ -82,6 +93,14 @@ class PlayerConnection(private val context: Context) {
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh(player)
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            jumps++
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            jumps++
+        }
     }
 
     private fun refresh(p: Player) {

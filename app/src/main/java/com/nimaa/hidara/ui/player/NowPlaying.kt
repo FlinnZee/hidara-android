@@ -1,8 +1,15 @@
 package com.nimaa.hidara.ui.player
 
+import android.content.Context
+import android.content.Intent
+import android.media.MediaRouter2
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -14,7 +21,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,14 +34,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,18 +65,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.nimaa.hidara.R
 import com.nimaa.hidara.data.lyrics.Lrc
 import com.nimaa.hidara.data.lyrics.Lyrics
@@ -71,14 +95,14 @@ import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.player.PlayerHub
 import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.components.Cover
 import com.nimaa.hidara.ui.components.ExplicitBadge
-import com.nimaa.hidara.ui.components.Glyphs
+import com.nimaa.hidara.ui.components.MenuRow
 import com.nimaa.hidara.ui.components.SongMenu
 import com.nimaa.hidara.ui.components.bounceClick
+import com.nimaa.hidara.ui.components.formatTime
 import com.nimaa.hidara.ui.components.setLiked
-import com.nimaa.hidara.ui.theme.CoverColors
-import com.nimaa.hidara.ui.theme.hidara
-import com.nimaa.hidara.ui.theme.rememberCoverColors
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -96,41 +120,57 @@ fun rememberPosition(intervalMs: Long = 250): Long {
     return position
 }
 
-/** What fills Now Playing's middle: the cover, the lyrics, or the queue. */
+/** What fills Now Playing: the cover, the lyrics, or the queue. */
 enum class PlayerMode { Cover, Lyrics, Queue }
 
+/** The phone's own output picker (speakers, headphones, Bluetooth, casting). */
+fun openOutputPicker(context: Context) {
+    if (Build.VERSION.SDK_INT >= 34 && runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)) return
+    val panel = Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+        .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(panel) }.onFailure {
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}
+
 /**
- * Now Playing, as a sheet over everything. The cover's colours move slowly
- * behind it; the cover sits big at the top and sinks back when paused. Under
- * it: the song, a line of the lyrics, the thin seek bar, the transport, the
- * volume, and a row of toggles. Lyrics and the queue open in place: the
- * cover shrinks into the corner of a header and they take its room. Pull the
- * sheet down to close it.
+ * Now Playing. The cover runs edge to edge across the top and melts into its
+ * own colours, which carry on down the screen behind the song's name, a line
+ * of the lyrics, the seek bar, the transport and the volume. Lyrics and Up
+ * next open in place: the cover flies into the corner of a header and the
+ * cover's blur takes the background.
+ *
+ * It's a sheet over the app ([PlayerSheetState]): it follows a finger up from
+ * the mini player and back down, and while it moves the cover travels between
+ * here and the mini player's own cover, so the two read as one picture.
  */
 @Composable
-fun NowPlaying(song: Song, onClose: () -> Unit) {
+fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     val context = LocalContext.current
     val graph = context.graph
     val nav = LocalNav.current
+    val dock = LocalPlayerDock.current
     val player = graph.player
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val prefs by graph.settings.prefs.collectAsState()
     val playing by player.isPlaying.collectAsState()
     val buffering by player.buffering.collectAsState()
     val duration by player.duration.collectAsState()
+    val source by PlayerHub.source.collectAsState()
     val problem by PlayerHub.problem.collectAsState()
     val needsAccount by PlayerHub.problemNeedsAccount.collectAsState()
     val canRetry by PlayerHub.problemCanRetry.collectAsState()
     val sleepAt by PlayerHub.sleepAt.collectAsState()
     val sleepAtEnd by PlayerHub.sleepAtSongEnd.collectAsState()
     val liked by graph.library.likedIds.collectAsState(emptySet())
-    val position = rememberPosition()
-    val base = rememberCoverColors(song.thumbnail)
-    val colors = if (prefs.coverColors) base else CoverColors(Color(0xFF1C1C1E), hidara.accent, hidara.accent)
-    val style = PlayerStyle.entries.firstOrNull { it.name == prefs.playerStyle } ?: PlayerStyle.Classic
+    val style = PlayerStyle.of(prefs.playerStyle)
+    val look = rememberArtworkLook(song.thumbnail)
 
     var mode by rememberSaveable { mutableStateOf(PlayerMode.Cover) }
-    val sub by animateFloatAsState(if (mode == PlayerMode.Cover) 0f else 1f, spring(dampingRatio = 0.86f, stiffness = 340f), label = "sub")
+    val sub = animateFloatAsState(if (mode == PlayerMode.Cover) 0f else 1f, tween(440, easing = FastOutSlowInEasing), label = "sub")
+    val subShown by remember { derivedStateOf { sub.value > 0.01f } }
     var showSleep by remember { mutableStateOf(false) }
     var showEffects by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -142,23 +182,30 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
         lyrics = found?.lyrics ?: Lyrics.None()
         offset = found?.offsetMs ?: 0
     }
+    val time = rememberLyricTime({ player.position }, { player.isPlaying.value }, { player.speed }, { player.jumps }, offset)
 
-    // In the lyrics the controls step aside after a few seconds; a tap brings them back
+    // In the lyrics the controls stand down after a few seconds; a touch brings them back
     var touched by remember { mutableIntStateOf(0) }
     var controlsShown by remember { mutableStateOf(true) }
-    LaunchedEffect(mode, touched) {
+    LaunchedEffect(mode, touched, lyrics) {
         controlsShown = true
         if (mode == PlayerMode.Lyrics && lyrics is Lyrics.Synced) {
-            delay(4_000)
+            delay(5_000)
             controlsShown = false
         }
     }
-    val controlsAlpha by animateFloatAsState(if (controlsShown) 1f else 0f, tween(if (controlsShown) 220 else 600), label = "controls")
+    val deckAlpha by animateFloatAsState(if (mode != PlayerMode.Lyrics || controlsShown) 1f else 0f, tween(if (controlsShown) 260 else 700), label = "deck")
 
-    BackHandler { if (mode != PlayerMode.Cover) mode = PlayerMode.Cover else onClose() }
+    BackHandler(enabled = sheet.target == 0f) { if (mode != PlayerMode.Cover) mode = PlayerMode.Cover else sheet.close() }
     if (showSleep) SleepSheet { showSleep = false }
     if (showEffects) com.nimaa.hidara.ui.settings.EffectsSheet { showEffects = false }
-    if (showMenu) SongMenu(song, onDismiss = { showMenu = false })
+    if (showMenu) {
+        SongMenu(song, onDismiss = { showMenu = false }) { close ->
+            MenuRow(R.drawable.ph_moon, stringResource(R.string.sleep_title)) { close(); showSleep = true }
+            MenuRow(R.drawable.ph_equalizer, stringResource(R.string.set_equalizer)) { close(); showEffects = true }
+            MenuRow(R.drawable.ph_quotes, stringResource(R.string.lyrics_sources), divider = false) { close(); showSources = true }
+        }
+    }
     if (showSources) {
         LyricsSourceSheet(
             song, lyrics?.source, offset,
@@ -168,270 +215,512 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
         )
     }
 
-    // Pull the sheet down to close it
-    val density = LocalDensity.current
-    val pull = remember { Animatable(0f) }
+    // A finger pulling down closes the sheet; pulling up from the cover opens Up next
     val tracker = remember { VelocityTracker() }
-    val pullShape = RoundedCornerShape(((pull.value / with(density) { 200.dp.toPx() }).coerceIn(0f, 1f) * 30).dp)
+    val skip = remember { Animatable(0f) }
 
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { sheet.height = it.height.toFloat() }
+            .graphicsLayer {
+                translationY = sheet.offset * size.height
+                val c = sheet.offset
+                shape = RoundedCornerShape((c * 40).coerceAtMost(28f).dp)
+                clip = c > 0f
+            }
+            .pointerInput(mode) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    tracker.resetTracking()
+                    var travel = 0f
+                    var mine: Boolean? = null
+                    verticalDrag(down.id) { change ->
+                        val dy = change.positionChange().y
+                        if (change.isConsumed) return@verticalDrag
+                        travel += dy
+                        if (mine == null && abs(travel) > 6f) mine = travel > 0 || mode == PlayerMode.Cover
+                        if (mine == true) {
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (travel > 0 || sheet.offset > 0f) sheet.dragBy(dy)
+                            change.consume()
+                        }
+                    }
+                    if (mine == true) {
+                        if (travel < -80f && mode == PlayerMode.Cover && sheet.offset < 0.02f) {
+                            mode = PlayerMode.Queue
+                            sheet.open()
+                        } else {
+                            sheet.release(tracker.calculateVelocity().y)
+                        }
+                    }
+                }
+            },
+    ) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val status = WindowInsets.statusBars.getTop(density).toFloat()
+        val px = { v: androidx.compose.ui.unit.Dp -> with(density) { v.toPx() } }
+        // The cover's two places, and the mini player's
+        val hero = when (style) {
+            PlayerStyle.Full -> Rect(0f, 0f, width, width)
+            else -> {
+                val side = minOf(width - px(56.dp), height - status - px(430.dp)).coerceAtLeast(px(160.dp))
+                val top = status + px(56.dp) + ((height - status - px(56.dp) - px(400.dp) - side) / 2).coerceAtLeast(0f)
+                Rect((width - side) / 2, top, (width + side) / 2, top + side)
+            }
+        }
+        val thumb = Rect(px(20.dp), status + px(22.dp), px(20.dp) + px(56.dp), status + px(22.dp) + px(56.dp))
+        val heroRadius = if (style == PlayerStyle.Full) 0f else px(12.dp)
+        // Opaque for most of the travel, fading out as the cover lands in the mini player
+        val fade = { ((1f - sheet.offset - 0.12f) / 0.4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) } }
+
+        // What it all stands on: the cover's colours under the cover, its blur under lyrics and queue
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade() }) {
+            // The colours start where the cover begins to melt, so there's no line where they meet
+            MeshBehind(look, seam = { if (style == PlayerStyle.Full) hero.top + hero.height * 0.6f else 0f })
+            BlurredCover(look, Modifier.graphicsLayer { alpha = sub.value })
+        }
+
+        // Lyrics or Up next, under the header
+        if (subShown) {
+            val panelTop = with(density) { (thumb.bottom + px(16.dp)).toDp() }
+            // The deck without the song's name: seek bar, transport, volume, toggles and the system bar
+            val deckDp = DeckHeight + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            val deckPx = with(density) { deckDp.toPx() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = sub.value * fade()
+                        translationY = (1f - sub.value) * 60.dp.toPx()
+                    },
+            ) {
+                when (mode) {
+                    PlayerMode.Lyrics -> Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { touched++ }) {
+                        LyricsPanel(
+                            lyrics = lyrics,
+                            time = time,
+                            onSeek = { player.seekTo((it - offset).coerceAtLeast(0)); touched++ },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val h = size.height
+                                    val top = (panelTop.toPx() - 4.dp.toPx()) / h
+                                    val fadeIn = (panelTop.toPx() + 30.dp.toPx()) / h
+                                    val bottom = ((h - deckPx * deckAlpha) / h).coerceIn(fadeIn + 0.05f, 1f)
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            top to Color.Transparent,
+                                            fadeIn to Color.Black,
+                                            (bottom - 0.1f).coerceAtLeast(fadeIn) to Color.Black,
+                                            bottom to Color.Transparent,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                },
+                            padding = PaddingValues(top = panelTop, bottom = deckDp + 20.dp),
+                            footer = {
+                                lyrics?.source?.takeIf { it != "none" }?.let { from ->
+                                    Text(
+                                        stringResource(R.string.lyrics_source, sourceName(from)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Ink.soft,
+                                        modifier = Modifier.clickable { showSources = true },
+                                    )
+                                }
+                            },
+                            onScrolled = { touched++ },
+                        )
+                    }
+                    PlayerMode.Queue -> QueuePanel(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(top = panelTop, bottom = deckDp)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                val edge = 1f - 36.dp.toPx() / size.height
+                                drawRect(Brush.verticalGradient(edge to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                            },
+                    )
+                    PlayerMode.Cover -> Unit
+                }
+            }
+        }
+
+        // The header beside the small cover
+        if (subShown) {
+            Row(
+                Modifier
+                    .padding(start = with(density) { (thumb.right + px(14.dp)).toDp() }, end = 16.dp, top = with(density) { thumb.top.toDp() })
+                    .height(56.dp)
+                    .graphicsLayer { alpha = ((sub.value - 0.45f) / 0.55f).coerceIn(0f, 1f) * fade() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall, color = Ink.full, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                LikeButton(song, song.id in liked)
+                Spacer(Modifier.width(8.dp))
+                CircleButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more)) { showMenu = true }
+            }
+        }
+
+        // The cover, wherever it is: full width, a card, the header's corner, or on its way to the mini player
+        val cover = @Composable {
+            HeroArt(
+                song = song,
+                style = style,
+                playing = playing,
+                pulse = playing && prefs.bassPulse,
+                fadeBottom = { if (style == PlayerStyle.Full) (1f - sub.value) * (1f - sheet.offset) else 0f },
+                // Shade over its top for the status bar, the grabber and the caption to read on
+                topShade = { if (style == PlayerStyle.Full) (1f - sub.value) * (1f - sheet.offset) else 0f },
+                shadeHeight = status + px(120.dp),
+                radius = {
+                    val r = lerp(heroRadius, px(7.dp), sub.value)
+                    lerp(r, px(8.dp), sheet.offset)
+                },
+                skip = { skip.value },
+                gestures = mode == PlayerMode.Cover,
+                onSkipDrag = { dx -> scope.launch { skip.snapTo(skip.value + dx) } },
+                onSkipEnd = {
+                    val limit = px(96.dp)
+                    if (skip.value < -limit) player.next() else if (skip.value > limit) player.previous()
+                    scope.launch { skip.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                },
+                onSeekBy = { by -> player.seekTo((player.position + by).coerceAtLeast(0)) },
+                onTap = { if (mode != PlayerMode.Cover) mode = PlayerMode.Cover },
+            )
+        }
+        Box(
+            Modifier.layout { measurable, _ ->
+                val c = sheet.offset
+                val base = lerpRect(hero, thumb, sub.value)
+                val docked = dock.rect?.let { lerpRect(base, it.translate(0f, -c * height), dockShare(c)) } ?: base
+                val w = docked.width.toInt().coerceAtLeast(1)
+                val h = docked.height.toInt().coerceAtLeast(1)
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(docked.left.toInt(), docked.top.toInt()) }
+            },
+        ) { cover() }
+
+        // The grabber and where the music is playing from
+        Column(
+            Modifier.fillMaxWidth().padding(top = with(density) { (status + px(8.dp)).toDp() }).graphicsLayer { alpha = (1f - sub.value) * fade() },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(38.dp, 5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)).clickable { sheet.close() })
+            source?.let {
+                Text(
+                    stringResource(R.string.playing_from, it), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight(600)),
+                    color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, start = 60.dp, end = 60.dp),
+                )
+            }
+        }
+
+        // The deck: song, lyric line, seek, transport, volume, toggles
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = deckAlpha * fade()
+                    translationY = (1f - deckAlpha) * 40.dp.toPx() + (1f - fade()) * 60.dp.toPx()
+                }
+                .padding(bottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() })
+                .padding(horizontal = 28.dp),
+        ) {
+            AnimatedVisibility(
+                visible = mode == PlayerMode.Cover,
+                enter = fadeIn(tween(300, delayMillis = 140)) + expandVertically(tween(420, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(420, easing = FastOutSlowInEasing)),
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    song.title,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 27.sp),
+                                    color = Ink.full,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2_500),
+                                )
+                                if (song.explicit) ExplicitBadge(Modifier.padding(start = 6.dp))
+                            }
+                            Text(
+                                song.artistLine,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight(500)),
+                                color = Ink.soft,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable(enabled = song.artists.any { it.id != null }) {
+                                    song.artists.firstOrNull { it.id != null }?.id?.let { sheet.close(); nav.artist(it) }
+                                },
+                            )
+                        }
+                        LikeButton(song, song.id in liked)
+                        Spacer(Modifier.width(10.dp))
+                        CircleButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more)) { showMenu = true }
+                    }
+                    LyricStrip(lyrics, time) { mode = PlayerMode.Lyrics }
+                    problem?.let { text ->
+                        Text(text, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A80), maxLines = 3, modifier = Modifier.padding(top = 8.dp))
+                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (canRetry) Pill(stringResource(R.string.retry)) { player.retry() }
+                            if (needsAccount) Pill(stringResource(R.string.connect_ytm)) { sheet.close(); nav.signIn() }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            Box {
+            Deck(
+                position = { player.position },
+                duration = duration,
+                playing = playing,
+                buffering = buffering,
+                sleepLabel = when {
+                    sleepAt != null -> stringResource(R.string.sleep_in, formatTime(sleepAt!! - System.currentTimeMillis()))
+                    sleepAtEnd -> stringResource(R.string.sleep_end_of_song)
+                    else -> null
+                },
+                mode = mode,
+                onMode = { mode = if (mode == it) PlayerMode.Cover else it },
+                onTouch = { touched++ },
+            )
+            // Stood down in the lyrics: a tap here brings the controls back rather than pressing one
+            if (deckAlpha < 0.5f) {
+                Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { touched++ } })
+            }
+            }
+        }
+    }
+}
+
+/** How much of the way to the mini player the cover is, for a sheet [c] of the way closed: ahead of the sheet, so it lands first. */
+private fun dockShare(c: Float): Float = (c / 0.9f).coerceIn(0f, 1f)
+
+private fun lerpRect(a: Rect, b: Rect, t: Float) = Rect(
+    lerp(a.left, b.left, t), lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t),
+)
+
+/** Seek bar, transport, volume and toggles, for the panels to leave room for. */
+private val DeckHeight = 236.dp
+
+/**
+ * The cover in the player. Crossfades between songs; across the top it melts
+ * into the colours below; as a card it sinks back a little while paused; as a
+ * record it turns. A sideways drag skips, a double-tap on either half goes
+ * back or ahead ten seconds.
+ */
+@Composable
+private fun HeroArt(
+    song: Song,
+    style: PlayerStyle,
+    playing: Boolean,
+    pulse: Boolean,
+    fadeBottom: () -> Float,
+    topShade: () -> Float,
+    shadeHeight: Float,
+    radius: () -> Float,
+    skip: () -> Float,
+    gestures: Boolean,
+    onSkipDrag: (Float) -> Unit,
+    onSkipEnd: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onTap: () -> Unit,
+) {
+    val beat by PlayerHub.pulse.collectAsState()
+    val hit = remember { Animatable(0f) }
+    LaunchedEffect(beat, pulse) {
+        if (!pulse || android.os.SystemClock.elapsedRealtime() - beat > 200) return@LaunchedEffect
+        hit.snapTo(1f)
+        hit.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow))
+    }
+    val rest by animateFloatAsState(
+        if (playing || style == PlayerStyle.Full) 1f else 0.88f,
+        tween(500, easing = androidx.compose.animation.core.CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)),
+        label = "rest",
+    )
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(playing, style) {
+        if (!playing || style != PlayerStyle.Vinyl) return@LaunchedEffect
+        while (true) spin.animateTo(spin.value + 360f, tween(9_000, easing = LinearEasing))
+    }
+    var hint by remember { mutableIntStateOf(0) }
+    var hintKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hintKey) {
+        if (hintKey == 0) return@LaunchedEffect
+        delay(650)
+        hint = 0
+    }
+    val round = style == PlayerStyle.Vinyl
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = pull.value
-                shape = pullShape
+                val s = rest * (1f + 0.02f * hit.value) * (1f - (abs(skip()) / 4000f).coerceAtMost(0.06f))
+                scaleX = s
+                scaleY = s
+                translationX = skip() * 0.85f
+                rotationZ = if (round) spin.value % 360f else skip() / 90f
+                shape = if (round) CircleShape else RoundedCornerShape(radius())
                 clip = true
+                shadowElevation = if (style == PlayerStyle.Full) 0f else 24.dp.toPx() * rest
+                compositingStrategy = CompositingStrategy.Offscreen
             }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { tracker.resetTracking() },
-                    onVerticalDrag = { change, amount ->
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        scope.launch { pull.snapTo((pull.value + amount).coerceAtLeast(0f)) }
-                    },
-                    onDragEnd = {
-                        val speed = tracker.calculateVelocity().y
-                        if (pull.value > 140.dp.toPx() || speed > 1800f) {
-                            onClose()
-                        } else {
-                            scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) }
-                        }
-                    },
-                    onDragCancel = { scope.launch { pull.animateTo(0f) } },
-                )
-            },
-    ) {
-        MeshBackdrop(colors, song.thumbnail)
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            val width = maxWidth
-            val height = maxHeight
-            val gutter = 26.dp
-            val top = 28.dp
-            // The cover-mode controls' real height, once measured, decides how big the cover can be
-            var coverControls by remember { mutableStateOf(360.dp) }
-            val big = minOf(width - gutter * 2, height - coverControls - top - 18.dp).coerceAtLeast(150.dp)
-            val small = 58.dp
-            val bigY = top + ((height - coverControls - top - big) / 2).coerceAtLeast(6.dp)
-            val bigX = (width - big) / 2
-            val artSize = big + (small - big) * sub
-            val artX = bigX + (20.dp - bigX) * sub
-            val artY = bigY + (top + 4.dp - bigY) * sub
-            var controlsHeight by remember { mutableIntStateOf(0) }
-            val controlsDp = with(density) { controlsHeight.toDp() }
-            val panelTop = top + small + 20.dp
-
-            // The grabber
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.size(38.dp, 5.dp).clip(CircleShape).background(Ink.faint).clickable { onClose() })
-            }
-
-            // Lyrics or the queue, under the header
-            if (sub > 0.01f) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = panelTop, bottom = if (mode == PlayerMode.Queue) controlsDp else 0.dp)
-                        .graphicsLayer { alpha = sub; translationY = (1f - sub) * 40.dp.toPx() },
-                ) {
-                    when (mode) {
-                        PlayerMode.Lyrics -> Box(
-                            Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { touched++ },
-                        ) {
-                            // Lines fade out under the header, and above the controls while they're up
-                            val fadeBottom = with(density) { (controlsDp * controlsAlpha).toPx() }
-                            LyricsView(
-                                lyrics = lyrics,
-                                position = { player.position },
-                                offsetMs = offset,
-                                accent = colors.accent,
-                                onSeek = { player.seekTo(it); touched++ },
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        val h = size.height
-                                        val top = 28.dp.toPx() / h
-                                        val end = ((h - fadeBottom) / h).coerceIn(0.3f, 1f)
-                                        drawRect(
-                                            Brush.verticalGradient(
-                                                0f to Color.Transparent,
-                                                top to Color.Black,
-                                                (end - 0.12f).coerceAtLeast(top) to Color.Black,
-                                                end to Color.Transparent,
-                                                1f to Color.Transparent,
-                                            ),
-                                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                                        )
-                                    },
-                                contentPadding = PaddingValues(bottom = controlsDp + 24.dp),
-                            )
-                        }
-                        PlayerMode.Queue -> QueuePanel(Modifier.fillMaxSize())
-                        PlayerMode.Cover -> Unit
-                    }
-                }
-            }
-
-            // The header beside the small cover (lyrics and queue)
-            if (sub > 0.01f) {
-                Row(
-                    Modifier
-                        .padding(top = top + 4.dp, start = 20.dp + small + 14.dp, end = 16.dp)
-                        .height(small)
-                        .graphicsLayer { alpha = ((sub - 0.4f) / 0.6f).coerceIn(0f, 1f) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(song.title, style = MaterialTheme.typography.titleSmall, color = Ink.full, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    LikeButton(song, song.id in liked, colors)
-                    Spacer(Modifier.width(8.dp))
-                    if (mode == PlayerMode.Lyrics) {
-                        CircleButton(R.drawable.ph_quotes_fill, stringResource(R.string.lyrics_sources)) { showSources = true }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    CircleButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more)) { showMenu = true }
-                }
-            }
-
-            // The cover, moving between its two places
-            PlayerArt(
-                song = song,
-                playing = playing,
-                pulse = playing && prefs.bassPulse,
-                style = style,
-                size = artSize,
-                full = mode == PlayerMode.Cover && sub < 0.5f,
-                onSwipe = { if (it < 0) player.next() else player.previous() },
-                onSeekBy = { by -> player.seekTo((player.position + by).coerceAtLeast(0)) },
-                modifier = Modifier
-                    .offset(x = artX, y = artY)
-                    .then(if (mode != PlayerMode.Cover) Modifier.clickable { mode = PlayerMode.Cover } else Modifier),
-            )
-
-            // The controls, at the bottom
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .onSizeChanged {
-                        controlsHeight = it.height
-                        if (mode == PlayerMode.Cover && sub == 0f) coverControls = with(density) { it.height.toDp() }
-                    }
-                    .graphicsLayer {
-                        alpha = if (mode == PlayerMode.Lyrics) controlsAlpha else 1f
-                        translationY = if (mode == PlayerMode.Lyrics) (1f - controlsAlpha) * 30.dp.toPx() else 0f
-                    }
-                    .padding(horizontal = gutter),
-            ) {
-                AnimatedVisibility(
-                    visible = mode == PlayerMode.Cover,
-                    enter = fadeIn(tween(260, delayMillis = 120)) + expandVertically(tween(320)),
-                    exit = fadeOut(tween(120)) + shrinkVertically(tween(320)),
-                ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        song.title,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize * 1.08f),
-                                        color = Ink.full,
-                                        maxLines = 1,
-                                        modifier = Modifier.weight(1f, fill = false).basicMarquee(),
-                                    )
-                                    if (song.explicit) ExplicitBadge(Modifier.padding(start = 6.dp))
-                                }
-                                Text(
-                                    song.artistLine,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500)),
-                                    color = Ink.soft,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(enabled = song.artists.any { it.id != null }) {
-                                        song.artists.firstOrNull { it.id != null }?.id?.let { onClose(); nav.artist(it) }
-                                    },
-                                )
-                            }
-                            LikeButton(song, song.id in liked, colors)
-                            Spacer(Modifier.width(10.dp))
-                            CircleButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more)) { showMenu = true }
-                        }
-                        LyricsPeek(lyrics, offset, onOpen = { mode = PlayerMode.Lyrics })
-                        problem?.let { text ->
-                            Text(text, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A80), maxLines = 3, modifier = Modifier.padding(top = 8.dp))
-                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (canRetry) Pill(stringResource(R.string.retry)) { player.retry() }
-                                if (needsAccount) Pill(stringResource(R.string.connect_ytm)) { onClose(); nav.signIn() }
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                }
-                val (left, right) = times(position, duration)
-                ThinSlider(
-                    progress = if (duration > 0) position.toFloat() / duration else 0f,
-                    onSeek = { player.seekTo((it * duration).toLong()) },
-                    left = left,
-                    right = right,
-                    middle = {
-                        val label = when {
-                            sleepAt != null -> stringResource(R.string.sleep_in, com.nimaa.hidara.ui.components.formatTime(sleepAt!! - System.currentTimeMillis()))
-                            sleepAtEnd -> stringResource(R.string.sleep_end_of_song)
-                            else -> null
-                        }
-                        label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1) }
-                    },
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TransportButton(Glyphs.Backward, stringResource(R.string.previous), 34.dp, player::previous)
-                    TransportButton(
-                        if (playing) Glyphs.Pause else Glyphs.Play,
-                        stringResource(if (playing) R.string.pause else R.string.play),
-                        44.dp,
-                        player::toggle,
-                        alpha = if (buffering) 0.5f else 1f,
+            .drawWithContent {
+                drawContent()
+                val f = fadeBottom()
+                if (f > 0.01f) {
+                    // The bottom of the cover melts into the colours under it
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Black, 0.6f to Color.Black, 0.82f to Color.Black.copy(alpha = 1f - 0.7f * f), 1f to Color.Black.copy(alpha = 1f - f)),
+                        blendMode = BlendMode.DstIn,
                     )
-                    TransportButton(Glyphs.Forward, stringResource(R.string.next), 34.dp, player::next)
                 }
-                VolumeRow(Modifier.padding(horizontal = 4.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp, start = 10.dp, end = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PlayerToggle(R.drawable.ph_quotes_fill, stringResource(R.string.lyrics), mode == PlayerMode.Lyrics, {
-                        mode = if (mode == PlayerMode.Lyrics) PlayerMode.Cover else PlayerMode.Lyrics
-                    })
-                    PlayerToggle(R.drawable.ph_equalizer_fill, stringResource(R.string.fx_chip), false, { showEffects = true })
-                    PlayerToggle(R.drawable.ph_moon_fill, stringResource(R.string.sleep), false, { showSleep = true })
-                    PlayerToggle(R.drawable.ph_list_bullets, stringResource(R.string.queue), mode == PlayerMode.Queue, {
-                        mode = if (mode == PlayerMode.Queue) PlayerMode.Cover else PlayerMode.Queue
-                    })
+                val shade = topShade()
+                if (shade > 0.01f) {
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.5f * shade),
+                            0.55f to Color.Black.copy(alpha = 0.2f * shade),
+                            1f to Color.Transparent,
+                            endY = shadeHeight,
+                        ),
+                        size = androidx.compose.ui.geometry.Size(size.width, shadeHeight),
+                    )
                 }
             }
+            .then(
+                if (!gestures) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onTap) else Modifier
+                    .pointerInput(song.id) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = onSkipEnd,
+                            onDragCancel = onSkipEnd,
+                            onHorizontalDrag = { change, dx -> change.consume(); onSkipDrag(dx) },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { at ->
+                            val ahead = at.x > size.width / 2
+                            onSeekBy(if (ahead) 10_000 else -10_000)
+                            hint = if (ahead) 1 else -1
+                            hintKey++
+                        })
+                    },
+            ),
+    ) {
+        val context = LocalContext.current
+        Crossfade(song.thumbnail, animationSpec = tween(500), label = "cover") { url ->
+            // Asked for at full size: laid out first at the mini player's size, it would load that small
+            val request = remember(url) {
+                coil3.request.ImageRequest.Builder(context).data(url?.let { com.nimaa.hidara.data.innertube.Parse.upscale(it, 1200) }).size(1200).build()
+            }
+            Box(Modifier.fillMaxSize().background(Color(0xFF2C2C2E))) {
+                coil3.compose.AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            }
+        }
+        if (round) VinylGrooves()
+        if (hint != 0) {
+            Box(Modifier.fillMaxSize(), contentAlignment = if (hint < 0) Alignment.CenterStart else Alignment.CenterEnd) {
+                Text(
+                    if (hint < 0) "−10 s" else "+10 s",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    modifier = Modifier.padding(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Seek bar, transport, volume and the row of toggles. */
+@Composable
+private fun Deck(
+    position: () -> Long,
+    duration: Long,
+    playing: Boolean,
+    buffering: Boolean,
+    sleepLabel: String?,
+    mode: PlayerMode,
+    onMode: (PlayerMode) -> Unit,
+    onTouch: () -> Unit,
+) {
+    val context = LocalContext.current
+    val player = context.graph.player
+    val now = rememberPosition(250)
+    Column(Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onTouch)) {
+        val (left, right) = times(now, duration)
+        ThinSlider(
+            progress = if (duration > 0) now.toFloat() / duration else 0f,
+            onSeek = { player.seekTo((it * duration).toLong()); onTouch() },
+            left = left,
+            right = right,
+            middle = { sleepLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1) } },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SkipButton(false, 34.dp, stringResource(R.string.previous)) { player.previous(); onTouch() }
+            PlayPauseButton(playing, 46.dp, stringResource(if (playing) R.string.pause else R.string.play), { player.toggle(); onTouch() }, busy = buffering)
+            SkipButton(true, 34.dp, stringResource(R.string.next)) { player.next(); onTouch() }
+        }
+        VolumeRow(Modifier.padding(horizontal = 4.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp, start = 18.dp, end = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerToggle(R.drawable.ph_quotes_fill, stringResource(R.string.lyrics), mode == PlayerMode.Lyrics, { onMode(PlayerMode.Lyrics) })
+            PlayerToggle(R.drawable.ph_broadcast, stringResource(R.string.output_picker), false, { openOutputPicker(context) })
+            PlayerToggle(R.drawable.ph_list_bullets, stringResource(R.string.queue), mode == PlayerMode.Queue, { onMode(PlayerMode.Queue) })
+        }
+    }
+}
+
+/** The line being sung, swept, under the song's name; tap for the full lyrics. */
+@Composable
+private fun LyricStrip(lyrics: Lyrics?, time: androidx.compose.runtime.State<Long>, onOpen: () -> Unit) {
+    val synced = lyrics as? Lyrics.Synced ?: return
+    val sung = remember(synced) { synced.lines.filter { it.text.isNotBlank() } }
+    val index by remember(sung) { derivedStateOf { Lrc.activeLine(sung, time.value + 200).coerceAtLeast(0) } }
+    val line = sung.getOrNull(index) ?: return
+    Box(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen),
+    ) {
+        Crossfade(line, animationSpec = tween(320), label = "strip") { shown ->
+            SweptLine(
+                shown, time, playing = true,
+                style = LyricStyle.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight(700)),
+                unsung = 0.45f,
+            )
         }
     }
 }
 
 /** Like, with a burst of hearts when it's switched on. */
 @Composable
-private fun LikeButton(song: Song, isLiked: Boolean, colors: CoverColors) {
+private fun LikeButton(song: Song, isLiked: Boolean) {
     val context = LocalContext.current
     val graph = context.graph
     var burst by remember { mutableIntStateOf(0) }
     Box(contentAlignment = Alignment.Center) {
-        HeartBurst(burst, colors.accent)
+        HeartBurst(burst, Color.White)
         CircleButton(
             if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
             stringResource(if (isLiked) R.string.unlike else R.string.like),
-            tint = if (isLiked) Color.White else Ink.full,
             filled = isLiked,
         ) {
             if (!isLiked) burst++
@@ -442,12 +731,12 @@ private fun LikeButton(song: Song, isLiked: Boolean, colors: CoverColors) {
 
 /** A small round translucent button on the player. */
 @Composable
-private fun CircleButton(icon: Int, label: String, tint: Color = Ink.full, filled: Boolean = false, onClick: () -> Unit) {
+private fun CircleButton(icon: Int, label: String, filled: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(if (filled) Color.White.copy(alpha = 0.28f) else Ink.ghost).bounceClick(scale = 0.86f, onClick = onClick),
+        Modifier.size(34.dp).clip(CircleShape).background(if (filled) Color.White.copy(alpha = 0.3f) else Ink.ghost).bounceClick(scale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), label, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(painterResource(icon), label, tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -457,23 +746,4 @@ private fun Pill(text: String, onClick: () -> Unit) {
         text, style = MaterialTheme.typography.labelLarge, color = Color.Black,
         modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.9f)).bounceClick(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     )
-}
-
-/** The line being sung, under the song's name; tap for the full lyrics. */
-@Composable
-private fun LyricsPeek(lyrics: Lyrics?, offset: Long, onOpen: () -> Unit) {
-    val synced = lyrics as? Lyrics.Synced ?: return
-    val position = rememberPosition(200) + offset
-    val index = Lrc.activeLine(synced.lines, position)
-    val line = synced.lines.getOrNull(index.coerceAtLeast(0))?.text?.ifBlank { "• • •" } ?: return
-    Row(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            line, style = MaterialTheme.typography.titleSmall, color = Ink.full.copy(alpha = 0.85f),
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(painterResource(R.drawable.ph_caret_right), null, tint = Ink.soft, modifier = Modifier.padding(start = 4.dp).size(14.dp))
-    }
 }

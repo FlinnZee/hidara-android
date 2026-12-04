@@ -128,11 +128,14 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val toast = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val current by graph.player.current.collectAsState()
-    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    val sheet = com.nimaa.hidara.ui.player.rememberPlayerSheet()
+    val dock = remember { com.nimaa.hidara.ui.player.PlayerDock() }
+    val playerOpen by remember { androidx.compose.runtime.derivedStateOf { sheet.target == 0f } }
+    val playerShown by remember { androidx.compose.runtime.derivedStateOf { sheet.offset < 0.999f || sheet.target == 0f } }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val nav = remember(navController) { Nav(navController) { playerOpen = true } }
+    val nav = remember(navController) { Nav(navController) { sheet.open() } }
     val glass = rememberGlassBackdrop()
 
     // Scrolling down folds the tab bar into one row, scrolling up opens it again
@@ -175,7 +178,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         val intent = incoming ?: return@LaunchedEffect
         Incoming.value = null
         if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_PLAYER, false)) {
-            playerOpen = true
+            sheet.open()
             return@LaunchedEffect
         }
         if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_UPDATE, false)) {
@@ -188,7 +191,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
             scope.launch {
                 runCatching { graph.music.song(videoId) }.getOrNull()?.let {
                     graph.player.play(listOf(it))
-                    playerOpen = true
+                    sheet.open()
                 }
             }
         }
@@ -208,24 +211,28 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (showBar) tabBarReach(current != null) + navInset + 14.dp else navInset
     val pad = PaddingValues(bottom = bottomInset)
-    val sunk by animateFloatAsState(if (playerOpen && current != null) 1f else 0f, tween(480, easing = Motion.sheet), label = "sunk")
+    // How far Now Playing is up, read only in draw: the page behind sinks back as it rises
+    val sunk = { if (current == null) 0f else 1f - sheet.offset }
 
     CompositionLocalProvider(
         LocalNav provides nav,
         LocalToast provides toast,
         LocalBottomInset provides bottomInset,
         LocalGlass provides glass,
+        com.nimaa.hidara.ui.player.LocalPlayerSheet provides sheet,
+        com.nimaa.hidara.ui.player.LocalPlayerDock provides dock,
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val s = 1f - 0.07f * sunk
+                        val k = sunk()
+                        val s = 1f - 0.07f * k
                         scaleX = s
                         scaleY = s
-                        if (sunk > 0f) {
-                            shape = RoundedCornerShape((28 * sunk).dp)
+                        if (k > 0f) {
+                            shape = RoundedCornerShape((28 * k).dp)
                             clip = true
                         }
                     },
@@ -287,7 +294,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         song = current,
                         folded = folded && current != null,
                         backdrop = glass,
-                        onOpenPlayer = { playerOpen = true },
+                        onOpenPlayer = { sheet.open() },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -302,15 +309,10 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         dismissActionContentColor = hidara.fg1,
                     )
                 }
-                if (sunk > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * sunk)))
+                if (playerShown) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.45f * sunk() }.background(Color.Black))
             }
-            AnimatedVisibility(
-                visible = playerOpen && current != null,
-                enter = slideInVertically(tween(480, easing = Motion.sheet)) { it },
-                exit = slideOutVertically(tween(340, easing = FastOutLinearInEasing)) { it },
-            ) {
-                current?.let { NowPlaying(it, onClose = { playerOpen = false }) }
-            }
+            val playing = current
+            if (playing != null && playerShown) NowPlaying(playing, sheet)
             AnimatedVisibility(
                 visible = whatsNew.isNotEmpty(),
                 enter = fadeIn(tween(Motion.LONG)),

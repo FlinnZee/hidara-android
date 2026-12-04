@@ -51,8 +51,10 @@ import com.nimaa.hidara.ui.components.PrimaryPill
 import com.nimaa.hidara.ui.theme.hidara
 import kotlinx.coroutines.launch
 
+/** Google's sign-in in its YouTube Music dress, asking which account, then on to YouTube Music. */
 private const val SIGN_IN_URL =
-    "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F"
+    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&prompt=select_account" +
+        "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
 /**
  * Google's own sign-in page in a web view. Once it lands on YouTube Music
@@ -122,9 +124,15 @@ fun SignInScreen() {
                     factory = { ctx ->
                         CookieManager.getInstance().setAcceptCookie(true)
                         WebView(ctx).apply {
+                            // A clean slate each time: a half-finished earlier attempt can be what Google objects to
+                            clearCache(true)
+                            clearHistory()
+                            clearFormData()
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            looksLikeChrome(this)
+                            // First as the web view it is, which Google's music sign-in accepts; if Google still
+                            // refuses, the next try presents it as Chrome instead, which some phones need
+                            if (attempt % 2 == 1) looksLikeChrome(this)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

@@ -48,6 +48,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -220,6 +222,8 @@ private fun SearchCircle(on: Boolean, backdrop: GlassBackdrop?, onClick: () -> U
 /** The playing song in the bar: tap or pull up to open Now Playing, swipe sideways to skip. */
 @Composable
 private fun PlayerPill(song: Song, fold: Float, backdrop: GlassBackdrop?, onOpen: () -> Unit) {
+    val sheet = com.nimaa.hidara.ui.player.LocalPlayerSheet.current
+    val dock = com.nimaa.hidara.ui.player.LocalPlayerDock.current
     val graph = LocalContext.current.graph
     val player = graph.player
     val playing by player.isPlaying.collectAsState()
@@ -243,14 +247,35 @@ private fun PlayerPill(song: Song, fold: Float, backdrop: GlassBackdrop?, onOpen
                     onHorizontalDrag = { _, amount -> drag += amount },
                 )
             }
-            .pointerInput(Unit) { detectVerticalDragGestures { _, amount -> if (amount < -10) onOpen() } },
+            .pointerInput(Unit) {
+                // Pulling up moves Now Playing with the finger; letting go finishes the move
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { tracker.resetTracking() },
+                    onDragEnd = { sheet?.release(tracker.calculateVelocity().y) ?: onOpen() },
+                    onDragCancel = { sheet?.release(0f) },
+                    onVerticalDrag = { change, dy ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        change.consume()
+                        sheet?.dragBy(dy)
+                    },
+                )
+            },
     ) {
         Row(
             Modifier.fillMaxSize().padding(start = lerp(8.dp, 7.dp, fold), end = 6.dp).graphicsLayer { translationX = shift * 0.35f },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val art = lerp(40.dp, 36.dp, fold)
-            Cover(song.thumbnail, Modifier.size(art), shape = RoundedCornerShape(lerp(10.dp, 18.dp, fold)))
+            Cover(
+                song.thumbnail,
+                Modifier
+                    .size(art)
+                    .onGloballyPositioned { dock.rect = it.boundsInRoot() }
+                    // While Now Playing is out its cover is this one, in flight
+                    .graphicsLayer { alpha = if ((sheet?.offset ?: 1f) < 0.999f) 0f else 1f },
+                shape = RoundedCornerShape(lerp(10.dp, 18.dp, fold)),
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.titleSmall, color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis)

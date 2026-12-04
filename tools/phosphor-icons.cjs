@@ -88,7 +88,8 @@ const ICONS = [
   'ArrowUpRight',
   'Translate',
   'Television',
-  'List'
+  'List',
+  'Broadcast'
 ]
 const WEIGHTS = { regular: '', fill: '_fill' }
 

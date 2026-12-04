@@ -79,44 +79,6 @@ internal object Ink {
 }
 
 /**
- * Behind Now Playing: the cover's colours as a slow mesh (four soft blobs
- * drifting on their own clocks), with the cover itself blurred into it for
- * texture, darkened toward the bottom so the controls always read.
- */
-@Composable
-fun MeshBackdrop(colors: CoverColors, cover: String?, modifier: Modifier = Modifier) {
-    val drift = rememberInfiniteTransition(label = "mesh")
-    val a by drift.animateFloat(0f, 6.283f, infiniteRepeatable(tween(19_000, easing = LinearEasing)), label = "a")
-    val b by drift.animateFloat(0f, 6.283f, infiniteRepeatable(tween(27_000, easing = LinearEasing)), label = "b")
-    val c by drift.animateFloat(0f, 1f, infiniteRepeatable(tween(13_000), RepeatMode.Reverse), label = "c")
-    val deep = colors.deep
-    val glow = lerp(colors.accent, deep, 0.45f)
-    val dark = lerp(deep, Color.Black, 0.55f)
-    Box(modifier.fillMaxSize().background(dark)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            fun blob(color: Color, x: Float, y: Float, r: Float, alpha: Float) = drawCircle(
-                Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), center = Offset(x, y), radius = r),
-                radius = r, center = Offset(x, y),
-            )
-            blob(glow, w * (0.25f + 0.18f * cos(a)), h * (0.18f + 0.08f * sin(a)), w * 0.95f, 0.85f)
-            blob(deep, w * (0.85f + 0.12f * sin(b)), h * (0.4f + 0.1f * cos(b)), w * 1.0f, 0.9f)
-            blob(colors.accent, w * (0.6f + 0.2f * cos(b + 1f)), h * (0.7f + 0.06f * c), w * 0.8f, 0.45f)
-            blob(dark, w * (0.15f + 0.1f * c), h * (0.95f - 0.05f * sin(a)), w * 1.1f, 0.9f)
-        }
-        if (Build.VERSION.SDK_INT >= 31 && cover != null) {
-            AsyncImage(
-                cover, null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f; scaleX = 1.5f; scaleY = 1.5f }
-                    .blur(100.dp, BlurredEdgeTreatment.Rectangle),
-            )
-        }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.12f), 0.5f to Color.Black.copy(alpha = 0.18f), 1f to Color.Black.copy(alpha = 0.55f))))
-    }
-}
-
-/**
  * The thin seek bar: a hairline that thickens under the finger, the elapsed
  * time under its start and the time left under its end. [middle] sits
  * between the two (a problem, the source).
@@ -176,25 +138,6 @@ fun ThinSlider(
 /** "1:12" and "-2:31": time gone, and time left. */
 fun times(position: Long, duration: Long): Pair<String, String> =
     formatTime(position) to "-" + formatTime((duration - position).coerceAtLeast(0))
-
-/**
- * A transport button: the glyph alone, no fill. Pressed, it shrinks and a
- * faint disc swells behind it, the way the controls answer on iOS.
- */
-@Composable
-fun TransportButton(icon: ImageVector, label: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, modifier: Modifier = Modifier, alpha: Float = 1f) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.84f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "s")
-    val disc by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 90 else 380), label = "disc")
-    Box(
-        modifier.size(size * 2f).clickable(interaction, null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(size * 1.9f).graphicsLayer { scaleX = 0.6f + 0.4f * disc; scaleY = 0.6f + 0.4f * disc; this.alpha = disc }.clip(CircleShape).background(Ink.ghost))
-        Icon(icon, label, tint = Ink.full, modifier = Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s; this.alpha = alpha })
-    }
-}
 
 /** The phone's media volume, between a quiet and a loud speaker; follows the volume keys too. */
 @Composable

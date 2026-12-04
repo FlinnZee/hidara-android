@@ -54,125 +54,19 @@ import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** How the cover sits in Now Playing. */
-enum class PlayerStyle { Classic, Vinyl }
+/** How the cover sits in Now Playing: across the whole top, as a card, or as a turning record. */
+enum class PlayerStyle {
+    Full, Card, Vinyl;
 
-/**
- * The cover in Now Playing. Full size while the music plays; paused, it sinks
- * back a little on a spring, so the state is felt rather than read. It gives
- * a touch on each bass hit (when that's on), crossfades into the next song,
- * skips on a sideways swipe, and a double-tap on either half goes back or
- * ahead ten seconds. In the Vinyl style it turns as a record.
- *
- * [size] is its side; [full] false is the small cover in the lyrics and queue
- * header, which doesn't sink, pulse or take gestures.
- */
-@Composable
-fun PlayerArt(
-    song: Song,
-    playing: Boolean,
-    pulse: Boolean,
-    style: PlayerStyle,
-    size: Dp,
-    full: Boolean,
-    onSwipe: (Int) -> Unit,
-    onSeekBy: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val beat by PlayerHub.pulse.collectAsState()
-    val hit = remember { Animatable(0f) }
-    LaunchedEffect(beat, pulse) {
-        if (!pulse || !full || SystemClock.elapsedRealtime() - beat > 200) return@LaunchedEffect
-        hit.snapTo(1f)
-        hit.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow))
-    }
-    val rest by animateFloatAsState(
-        if (playing || !full) 1f else 0.82f,
-        spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow),
-        label = "rest",
-    )
-    var drag by remember(song.id) { mutableFloatStateOf(0f) }
-    val shown by animateFloatAsState(drag, spring(stiffness = Spring.StiffnessMediumLow), label = "drag")
-    val density = LocalDensity.current
-
-    // Double-tap feedback: "-10 s" or "+10 s" on the side that was tapped
-    var seekHint by remember { mutableIntStateOf(0) }
-    var seekKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(seekKey) {
-        if (seekKey == 0) return@LaunchedEffect
-        delay(650)
-        seekHint = 0
-    }
-
-    val round = style == PlayerStyle.Vinyl && full
-    val spin = remember { Animatable(0f) }
-    LaunchedEffect(playing, round) {
-        if (!playing || !round) return@LaunchedEffect
-        while (true) spin.animateTo(spin.value + 360f, tween(9_000, easing = LinearEasing))
-    }
-    val shape = if (round) CircleShape else RoundedCornerShape(if (full) 12.dp else 8.dp)
-
-    Box(
-        modifier
-            .size(size)
-            .graphicsLayer {
-                val s = rest * (1f + 0.025f * hit.value)
-                scaleX = s
-                scaleY = s
-                translationX = shown
-                rotationZ = if (round) spin.value % 360f else shown / 60f
-                alpha = 1f - (abs(shown) / 1200f).coerceAtMost(0.5f)
-            }
-            .shadow(if (full) (30 * rest).dp else 6.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-            .clip(shape)
-            .background(Color(0xFF2C2C2E))
-            .then(
-                if (!full) Modifier else Modifier
-                    .pointerInput(song.id) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                val limit = with(density) { 96.dp.toPx() }
-                                if (abs(drag) > limit) onSwipe(if (drag < 0) -1 else 1)
-                                drag = 0f
-                            },
-                            onDragCancel = { drag = 0f },
-                            onHorizontalDrag = { _, amount -> drag += amount },
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { at ->
-                            val ahead = at.x > this.size.width / 2
-                            onSeekBy(if (ahead) 10_000 else -10_000)
-                            seekHint = if (ahead) 1 else -1
-                            seekKey++
-                        })
-                    },
-            ),
-    ) {
-        Crossfade(song.thumbnail, animationSpec = tween(450), label = "cover") { url ->
-            Cover(url, Modifier.fillMaxSize(), shape = RectangleShape)
-        }
-        if (round) VinylGrooves()
-        if (seekHint != 0) {
-            Box(Modifier.fillMaxSize(), contentAlignment = if (seekHint < 0) Alignment.CenterStart else Alignment.CenterEnd) {
-                Text(
-                    if (seekHint < 0) "−10 s" else "+10 s",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-        }
+    companion object {
+        /** Older settings said Classic for what is now Full. */
+        fun of(name: String): PlayerStyle = entries.firstOrNull { it.name == name } ?: Full
     }
 }
 
 /** The record's grooves and label hole, over the cover. */
 @Composable
-private fun VinylGrooves() {
+internal fun VinylGrooves() {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2
         val c = Offset(size.width / 2, size.height / 2)

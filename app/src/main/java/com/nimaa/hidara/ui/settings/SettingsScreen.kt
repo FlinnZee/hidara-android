@@ -118,7 +118,12 @@ fun SettingsScreen() {
     val lyricsTitle = stringResource(R.string.set_lyrics_source)
     val lyricsAuto = stringResource(R.string.lyrics_auto_all)
     val styleTitle = stringResource(R.string.set_player_style)
-    val styles = listOf("Classic" to stringResource(R.string.player_style_classic), "Vinyl" to stringResource(R.string.player_style_vinyl))
+    val styles = listOf(
+        "Full" to stringResource(R.string.player_style_full),
+        "Card" to stringResource(R.string.player_style_card),
+        "Vinyl" to stringResource(R.string.player_style_vinyl),
+    )
+    val styleNow = com.nimaa.hidara.ui.player.PlayerStyle.of(prefs.playerStyle).name
 
     TabPage(title = stringResource(R.string.title_settings), onBack = { nav.back() }, actions = {}) {
         // The account
@@ -230,8 +235,8 @@ fun SettingsScreen() {
                 )
                 GroupRow(
                     styleTitle, icon = R.drawable.ph_disc_fill, iconColor = Tints.grey,
-                    value = styles.firstOrNull { it.first == prefs.playerStyle }?.second, chevron = true,
-                    onClick = { choosing = styleTitle to styles.map { (v, label) -> Choice(label, prefs.playerStyle == v) { set { copy(playerStyle = v) } } } },
+                    value = styles.firstOrNull { it.first == styleNow }?.second, chevron = true,
+                    onClick = { choosing = styleTitle to styles.map { (v, label) -> Choice(label, styleNow == v) { set { copy(playerStyle = v) } } } },
                 )
                 GroupRow(stringResource(R.string.set_cover_colors), icon = R.drawable.ph_palette_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_cover_colors_body), divider = false) {
                     IosSwitch(prefs.coverColors, { v -> set { copy(coverColors = v) } })

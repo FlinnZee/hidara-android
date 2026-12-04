@@ -152,7 +152,6 @@
     <string name="greet_night">Late night</string>
     <string name="greet_line">What are we playing?</string>
     <string name="set_player_style">Cover style</string>
-    <string name="player_style_classic">Classic</string>
     <string name="player_style_vinyl">Vinyl</string>
     <string name="set_player_style_body">Vinyl turns the cover into a record that spins while it plays.</string>
     <string name="set_skip_silence">Skip silence</string>
@@ -408,4 +407,7 @@
     <string name="set_account_signed_out_short">Your playlists, likes and history on YouTube Music, here too</string>
     <string name="set_lyrics_and_look">Lyrics and look</string>
     <string name="set_lyrics_footer">Lyrics come from BetterLyrics, LyricsPlus, Unison, LRCLIB, KuGou, SimpMusic and YouTube Music.</string>
+    <string name="output_picker">Play on</string>
+    <string name="player_style_full">Full</string>
+    <string name="player_style_card">Card</string>
 </resources>

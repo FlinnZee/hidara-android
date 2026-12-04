@@ -1,5 +1,36 @@
 [
   {
+    "version": "0.7.0",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Lyrics that move with the singer",
+        "text": "Lyrics run on a clock of their own that glides with the music instead of jumping in steps. Each word lights up as it's sung with a soft edge, the word being sung lifts a little off the line, and long held notes swell and glow. When the singing moves on, the lines don't slide as a block: each one follows a beat behind the one above, like a wave. Breaks in the singing open as three dots that fill as the break passes."
+      },
+      {
+        "kind": "new",
+        "title": "Now Playing, from the cover down",
+        "text": "The cover now runs edge to edge across the top and melts into its own colours, which carry on down the screen. Pull the player up from the mini player and it follows your finger, the cover growing out of the mini player's and flying back into it when you pull it down. Play and pause trade places with a soft blur, and next and previous roll forward like a conveyor."
+      },
+      {
+        "kind": "new",
+        "title": "Choose where it plays",
+        "text": "The middle button under the volume opens your phone's own picker for speakers, headphones and Bluetooth."
+      },
+      {
+        "kind": "better",
+        "title": "Pick a cover style",
+        "text": "Settings › Lyrics and look › Cover style: Full (edge to edge), Card (sinks back when paused) or Vinyl (turns as a record). The sleep timer, sound effects and lyrics sources are in the player's ••• menu."
+      },
+      {
+        "kind": "fixed",
+        "title": "Signing in to YouTube Music",
+        "text": "Google refused the sign-in page on some phones (\"This browser or app may not be secure\"). hidara now opens Google's YouTube Music sign-in as the phone's own web view, which Google accepts; if it still refuses, Try again tries the other way."
+      }
+    ]
+  },
+  {
     "version": "0.6.1",
     "date": "2026-12-05",
     "items": [
