@@ -45,18 +45,16 @@ import com.nimaa.hidara.player.FxSettings
 import com.nimaa.hidara.ui.components.PageGutter
 import com.nimaa.hidara.ui.components.PageTitle
 import com.nimaa.hidara.ui.components.bleedGutter
-import com.nimaa.hidara.ui.pages.BackBar
 import com.nimaa.hidara.ui.theme.hidara
 import kotlin.math.roundToInt
 
 /** The sound effects page, from Settings. */
 @Composable
-fun EffectsScreen(contentPadding: PaddingValues) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item { BackBar() }
+fun EffectsScreen() {
+    val nav = com.nimaa.hidara.ui.LocalNav.current
+    com.nimaa.hidara.ui.components.TabPage(title = stringResource(R.string.title_effects), onBack = { nav.back() }, actions = {}) {
         item {
-            PageTitle(stringResource(R.string.title_effects), Modifier.padding(horizontal = PageGutter))
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(8.dp))
             EffectsControls()
         }
     }
@@ -66,7 +64,7 @@ fun EffectsScreen(contentPadding: PaddingValues) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EffectsSheet(onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1, dragHandle = { com.nimaa.hidara.ui.components.SheetGrabber() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             EffectsControls()
         }
@@ -158,14 +156,13 @@ fun EffectsControls() {
                         if (hz >= 1000) stringResource(R.string.eq_khz, "%.1f".format(hz / 1000f).removeSuffix(".0")) else stringResource(R.string.eq_hz, hz),
                         style = MaterialTheme.typography.bodySmall, color = hidara.fg1, modifier = Modifier.width(40.dp),
                     )
-                    Slider(
+                    com.nimaa.hidara.ui.components.IosSlider(
                         value = gain,
                         onValueChange = { v ->
                             change(fx.copy(eq = fx.eq.toMutableList().also { it[band] = v.roundToInt().toFloat() }))
                         },
                         valueRange = -12f..12f,
-                        colors = sliderColors(),
-                        modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f),
                     )
                     Text(
                         (if (gain > 0) "+" else "") + gain.roundToInt(), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
@@ -184,6 +181,6 @@ private fun Knob(label: String, value: Float, range: ClosedFloatingPointRange<Fl
             Text(label, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, modifier = Modifier.weight(1f))
             Text(shown, style = MaterialTheme.typography.bodySmall, color = hidara.fg1)
         }
-        Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range, colors = sliderColors())
+        com.nimaa.hidara.ui.components.IosSlider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
     }
 }

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +48,6 @@ import com.nimaa.hidara.ui.Nav
 import com.nimaa.hidara.ui.components.LocalToast
 import com.nimaa.hidara.ui.components.PageGutter
 import com.nimaa.hidara.ui.components.PrimaryPill
-import com.nimaa.hidara.ui.pages.BackBar
 import com.nimaa.hidara.ui.theme.hidara
 import kotlinx.coroutines.launch
 
@@ -80,7 +81,10 @@ fun SignInScreen() {
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
 
     Column(Modifier.fillMaxSize()) {
-        BackBar()
+        val nav = com.nimaa.hidara.ui.LocalNav.current
+        androidx.compose.foundation.layout.Box(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+            com.nimaa.hidara.ui.components.GlassButton(R.drawable.ph_caret_left, stringResource(R.string.back), { nav.back() })
+        }
         Text(
             stringResource(R.string.signin_title), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0,
             modifier = Modifier.padding(horizontal = PageGutter),

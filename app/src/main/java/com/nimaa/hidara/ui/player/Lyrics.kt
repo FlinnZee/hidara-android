@@ -121,11 +121,7 @@ private fun Message(text: String, modifier: Modifier) {
 }
 
 @Composable
-fun sourceName(source: String): String = when (source) {
-    "lrclib" -> stringResource(R.string.lyrics_lrclib)
-    "youtube" -> stringResource(R.string.lyrics_youtube)
-    else -> source
-}
+fun sourceName(source: String): String = com.nimaa.hidara.data.LyricsSource.byKey(source)?.label ?: source
 
 @Composable
 private fun Synced(
@@ -148,7 +144,7 @@ private fun Synced(
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val anchor = with(density) { (maxHeight * 0.28f).roundToPx() }
+        val anchor = with(density) { (maxHeight * 0.2f).roundToPx() }
         LaunchedEffect(active, following) {
             if (!following || active < 0) return@LaunchedEffect
             val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
@@ -159,7 +155,7 @@ private fun Synced(
             }
         }
         LazyColumn(state = list, contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            item { Spacer(Modifier.height(maxHeight * 0.25f)) }
+            item { Spacer(Modifier.height(maxHeight * 0.12f)) }
             itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
                 Line(line, i, active, now, accent, onClick = { onSeek((line.start - offsetMs).coerceAtLeast(0)) })
             }

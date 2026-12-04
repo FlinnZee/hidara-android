@@ -9,16 +9,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
 
-/** Radii follow hierarchy, as on desktop: 10 small, 16 medium, 26 large. */
+/** Radii: 6 for small artwork, 10 for cards and buttons, 14 for the big cover and grouped rows. */
 val HidaraShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(26.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(22.dp),
 )
 
 /** Ease-out for entrances and state changes, and the three durations. */
 object Motion {
     val easeOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    /** The sheet curve: quick to start, long soft landing. */
+    val sheet = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
     const val SHORT = 120
     const val MEDIUM = 240
     const val LONG = 520

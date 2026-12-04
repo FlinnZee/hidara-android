@@ -18,7 +18,26 @@ import kotlinx.coroutines.launch
 
 private val Context.store by preferencesDataStore("settings")
 
-enum class LyricsSource { Auto, Lrclib, YouTube }
+/**
+ * Where lyrics come from. Auto asks them all at once and takes the first timed
+ * answer in this order (word-timed sources lead); the others ask one source.
+ * [key] is how a source is named in the lyrics cache.
+ */
+enum class LyricsSource(val key: String, val label: String, val wordTimed: Boolean) {
+    Auto("auto", "Auto", false),
+    BetterLyrics("betterlyrics", "BetterLyrics", true),
+    LyricsPlus("lyricsplus", "LyricsPlus", true),
+    SimpMusic("simpmusic", "SimpMusic", true),
+    Lrclib("lrclib", "LRCLIB", false),
+    KuGou("kugou", "KuGou", false),
+    Unison("unison", "Unison", true),
+    YouTube("youtube", "YouTube Music", false),
+    ;
+
+    companion object {
+        fun byKey(key: String): LyricsSource? = entries.firstOrNull { it.key == key }
+    }
+}
 
 /** Everything the person can change, with the defaults a first run gets. */
 data class Prefs(

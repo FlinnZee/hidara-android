@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -136,7 +137,10 @@ fun WrappedScreen(contentPadding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = PageGutter)) {
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(8.dp))
+                val nav = com.nimaa.hidara.ui.LocalNav.current
+                com.nimaa.hidara.ui.components.GlassButton(R.drawable.ph_caret_left, stringResource(R.string.back), { nav.back() }, Modifier.offset(x = (-8).dp))
+                Spacer(Modifier.height(10.dp))
                 PageTitle(stringResource(R.string.title_wrapped))
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

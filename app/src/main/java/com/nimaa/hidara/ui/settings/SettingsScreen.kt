@@ -4,29 +4,20 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -47,24 +39,47 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nimaa.hidara.BuildConfig
 import com.nimaa.hidara.R
 import com.nimaa.hidara.data.LyricsSource
+import com.nimaa.hidara.data.Prefs
 import com.nimaa.hidara.data.stream.StreamQuality
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.components.GroupGap
+import com.nimaa.hidara.ui.components.GroupRow
+import com.nimaa.hidara.ui.components.GroupedSection
+import com.nimaa.hidara.ui.components.IosMenu
+import com.nimaa.hidara.ui.components.IosSwitch
 import com.nimaa.hidara.ui.components.Mark
-import com.nimaa.hidara.ui.components.PageGutter
-import com.nimaa.hidara.ui.components.PageTitle
-import com.nimaa.hidara.ui.components.PrimaryPill
+import com.nimaa.hidara.ui.components.MenuAction
+import com.nimaa.hidara.ui.components.TabPage
 import com.nimaa.hidara.ui.components.Wordmark
-import com.nimaa.hidara.ui.pages.BackBar
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.update.UpdateCard
 import kotlinx.coroutines.launch
 
+/** The colours of the settings glyphs, one per group, as on iOS. */
+private object Tints {
+    val red = Color(0xFFFF453A)
+    val orange = Color(0xFFFF9F0A)
+    val green = Color(0xFF30D158)
+    val blue = Color(0xFF0A84FF)
+    val indigo = Color(0xFF5E5CE6)
+    val pink = Color(0xFFFF375F)
+    val grey = Color(0xFF8E8E93)
+    val teal = Color(0xFF40C8E0)
+}
+
+/** A choice to pick from a menu: what it's called, and whether it's the one picked. */
+private data class Choice(val label: String, val selected: Boolean, val pick: () -> Unit)
+
+/**
+ * Settings, as an iPhone lays them out: the account at the top, then rounded
+ * groups of rows on grey, each row with a coloured glyph, its value on the
+ * right, a switch, or a chevron to go further.
+ */
 @Composable
-fun SettingsScreen(contentPadding: PaddingValues) {
+fun SettingsScreen() {
     val context = LocalContext.current
     val graph = context.graph
     val nav = LocalNav.current
@@ -74,246 +89,226 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val signedIn by graph.account.auth.collectAsState()
     val sync by graph.ytm.state.collectAsState()
     var cache by remember { mutableLongStateOf(graph.audioCacheBytes()) }
-    fun set(change: com.nimaa.hidara.data.Prefs.() -> com.nimaa.hidara.data.Prefs) = graph.settings.update(change)
+    fun set(change: Prefs.() -> Prefs) = graph.settings.update(change)
     var importing by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
+    choosing?.let { (title, choices) ->
+        IosMenu(
+            onDismiss = { choosing = null },
+            header = {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = hidara.fg1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            },
+            groups = listOf(choices.map { c -> MenuAction(c.label, if (c.selected) R.drawable.ph_check else 0, active = c.selected) { c.pick(); choosing = null } }),
+        )
+    }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item { BackBar() }
-        item {
-            PageTitle(stringResource(R.string.title_settings), Modifier.padding(horizontal = PageGutter))
-            Spacer(Modifier.height(20.dp))
-        }
+    val qualities = listOf(
+        StreamQuality.High to stringResource(R.string.quality_high),
+        StreamQuality.Normal to stringResource(R.string.quality_normal),
+        StreamQuality.DataSaver to stringResource(R.string.quality_saver),
+    )
+    fun qualityName(q: StreamQuality) = qualities.first { it.first == q }.second
+    fun qualityChoice(title: String, value: StreamQuality, onPick: (StreamQuality) -> Unit) {
+        choosing = title to qualities.map { (q, label) -> Choice(label, q == value) { onPick(q) } }
+    }
+    val wifiTitle = stringResource(R.string.set_quality_wifi)
+    val mobileTitle = stringResource(R.string.set_quality_mobile)
+    val downloadTitle = stringResource(R.string.set_quality_download)
+    val lyricsTitle = stringResource(R.string.set_lyrics_source)
+    val lyricsAuto = stringResource(R.string.lyrics_auto_all)
+    val styleTitle = stringResource(R.string.set_player_style)
+    val styles = listOf("Classic" to stringResource(R.string.player_style_classic), "Vinyl" to stringResource(R.string.player_style_vinyl))
 
-        // YouTube Music
-        item {
-            Section(stringResource(R.string.set_account)) {
-                Card {
-                    if (signedIn == null) {
-                        Text(stringResource(R.string.set_account_signed_out), style = MaterialTheme.typography.bodyMedium, color = hidara.fg1)
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PrimaryPill(stringResource(R.string.set_sign_in), nav::signIn)
-                            TextButton(onClick = { importing = true }) { Text(stringResource(R.string.import_link), color = hidara.fg0) }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(account?.photo, null, Modifier.size(44.dp).clip(CircleShape).background(hidara.bg2))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(account?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                                val status = when {
-                                    sync.syncing -> stringResource(R.string.set_syncing)
-                                    sync.problem != null -> sync.problem!!
-                                    sync.lastSync != null -> stringResource(
-                                        R.string.set_synced,
-                                        DateUtils.getRelativeTimeSpanString(sync.lastSync!!).toString().lowercase(),
-                                    )
-                                    else -> account?.handle.orEmpty()
-                                }
-                                Text(status, style = MaterialTheme.typography.bodySmall, color = if (sync.problem != null) hidara.danger else hidara.fg2)
+    TabPage(title = stringResource(R.string.title_settings), onBack = { nav.back() }, actions = {}) {
+        // The account
+        item(key = "account") {
+            Spacer(Modifier.height(4.dp))
+            GroupedSection {
+                if (signedIn == null) {
+                    GroupRow(
+                        stringResource(R.string.set_sign_in), icon = R.drawable.ph_user_circle_fill, iconColor = Tints.red,
+                        subtitle = stringResource(R.string.set_account_signed_out_short), chevron = true, onClick = nav::signIn,
+                    )
+                    GroupRow(stringResource(R.string.import_link), icon = R.drawable.ph_playlist_fill, iconColor = Tints.pink, chevron = true, divider = false, onClick = { importing = true })
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(account?.photo, null, Modifier.size(58.dp).clip(CircleShape).background(hidara.bg2))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(account?.name.orEmpty(), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0)
+                            val status = when {
+                                sync.syncing -> stringResource(R.string.set_syncing)
+                                sync.problem != null -> sync.problem!!
+                                sync.lastSync != null -> stringResource(R.string.set_synced, DateUtils.getRelativeTimeSpanString(sync.lastSync!!).toString().lowercase())
+                                else -> account?.handle ?: "YouTube Music"
                             }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { scope.launch { graph.ytm.sync() } }) { Text(stringResource(R.string.set_sync_now), color = hidara.fg0) }
-                            TextButton(onClick = { graph.ytm.signOut(); android.webkit.CookieManager.getInstance().removeAllCookies(null) }) {
-                                Text(stringResource(R.string.set_sign_out), color = hidara.danger)
-                            }
+                            Text(status, style = MaterialTheme.typography.bodySmall, color = if (sync.problem != null) hidara.danger else hidara.fg2)
                         }
                     }
-                }
-                if (signedIn != null) {
-                    Toggle(stringResource(R.string.set_report_plays), stringResource(R.string.set_report_plays_body), prefs.ytmReportPlays) { set { copy(ytmReportPlays = it) } }
-                    Toggle(stringResource(R.string.set_count_elsewhere), stringResource(R.string.set_count_elsewhere_body), prefs.ytmCountElsewhere) { set { copy(ytmCountElsewhere = it) } }
-                    Toggle(stringResource(R.string.set_sync_likes), stringResource(R.string.set_sync_likes_body), prefs.ytmSyncLikes) { set { copy(ytmSyncLikes = it) } }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
+                    GroupRow(stringResource(R.string.set_sync_now), icon = R.drawable.ph_arrow_clockwise, iconColor = Tints.blue, divider = true, onClick = { scope.launch { graph.ytm.sync() } })
+                    GroupRow(stringResource(R.string.set_report_plays), icon = R.drawable.ph_chart_bar_fill, iconColor = Tints.green, subtitle = stringResource(R.string.set_report_plays_body)) {
+                        IosSwitch(prefs.ytmReportPlays, { v -> set { copy(ytmReportPlays = v) } })
+                    }
+                    GroupRow(stringResource(R.string.set_count_elsewhere), icon = R.drawable.ph_device_mobile_fill, iconColor = Tints.teal, subtitle = stringResource(R.string.set_count_elsewhere_body)) {
+                        IosSwitch(prefs.ytmCountElsewhere, { v -> set { copy(ytmCountElsewhere = v) } })
+                    }
+                    GroupRow(stringResource(R.string.set_sync_likes), icon = R.drawable.ph_heart_fill, iconColor = Tints.pink, subtitle = stringResource(R.string.set_sync_likes_body)) {
+                        IosSwitch(prefs.ytmSyncLikes, { v -> set { copy(ytmSyncLikes = v) } })
+                    }
+                    GroupRow(
+                        stringResource(R.string.set_sign_out), titleColor = hidara.danger, divider = false,
+                        onClick = { graph.ytm.signOut(); android.webkit.CookieManager.getInstance().removeAllCookies(null) },
+                    )
                 }
             }
+            GroupGap()
         }
 
         // Playback
-        item {
-            Section(stringResource(R.string.set_playback)) {
-                Quality(stringResource(R.string.set_quality_wifi), prefs.qualityWifi) { set { copy(qualityWifi = it) } }
-                Quality(stringResource(R.string.set_quality_mobile), prefs.qualityMobile) { set { copy(qualityMobile = it) } }
-                Quality(stringResource(R.string.set_quality_download), prefs.downloadQuality) { set { copy(downloadQuality = it) } }
-                Toggle(stringResource(R.string.set_level), stringResource(R.string.set_level_body), prefs.levelVolume) { set { copy(levelVolume = it) } }
-                Card {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.set_fade), style = MaterialTheme.typography.titleMedium, color = hidara.fg0, modifier = Modifier.weight(1f))
-                        Text(
-                            if (prefs.fadeSeconds == 0) stringResource(R.string.set_fade_off) else stringResource(R.string.set_fade_seconds, prefs.fadeSeconds),
-                            style = MaterialTheme.typography.bodyMedium, color = hidara.fg1,
-                        )
-                    }
-                    Slider(
-                        value = prefs.fadeSeconds.toFloat(),
-                        onValueChange = { v -> set { copy(fadeSeconds = v.toInt()) } },
-                        valueRange = 0f..12f,
-                        steps = 11,
-                        colors = sliderColors(),
-                    )
+        item(key = "playback") {
+            GroupedSection(header = stringResource(R.string.set_playback)) {
+                GroupRow(wifiTitle, icon = R.drawable.ph_waveform_fill, iconColor = Tints.blue, value = qualityName(prefs.qualityWifi), chevron = true,
+                    onClick = { qualityChoice(wifiTitle, prefs.qualityWifi) { q -> set { copy(qualityWifi = q) } } })
+                GroupRow(mobileTitle, icon = R.drawable.ph_waveform, iconColor = Tints.green, value = qualityName(prefs.qualityMobile), chevron = true,
+                    onClick = { qualityChoice(mobileTitle, prefs.qualityMobile) { q -> set { copy(qualityMobile = q) } } })
+                GroupRow(downloadTitle, icon = R.drawable.ph_download_simple_fill, iconColor = Tints.indigo, value = qualityName(prefs.downloadQuality), chevron = true,
+                    onClick = { qualityChoice(downloadTitle, prefs.downloadQuality) { q -> set { copy(downloadQuality = q) } } })
+                GroupRow(stringResource(R.string.set_level), icon = R.drawable.ph_sliders_horizontal_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_level_body)) {
+                    IosSwitch(prefs.levelVolume, { v -> set { copy(levelVolume = v) } })
                 }
-                Toggle(stringResource(R.string.set_autoplay), stringResource(R.string.set_autoplay_body), prefs.autoplay) { set { copy(autoplay = it) } }
-                Toggle(stringResource(R.string.set_skip_silence), stringResource(R.string.set_skip_silence_body), prefs.skipSilence) { set { copy(skipSilence = it) } }
+                GroupRow(
+                    stringResource(R.string.set_fade), icon = R.drawable.ph_infinity_fill, iconColor = Tints.pink,
+                    value = if (prefs.fadeSeconds == 0) stringResource(R.string.set_fade_off) else stringResource(R.string.set_fade_seconds, prefs.fadeSeconds),
+                    divider = false,
+                )
+                com.nimaa.hidara.ui.components.IosSlider(
+                    value = prefs.fadeSeconds.toFloat(),
+                    onValueChange = { v -> set { copy(fadeSeconds = v.toInt()) } },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                                        modifier = Modifier.padding(start = 59.dp, end = 16.dp),
+                )
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 59.dp), thickness = 0.5.dp, color = hidara.line)
+                GroupRow(stringResource(R.string.set_autoplay), icon = R.drawable.ph_radio_fill, iconColor = Tints.red, subtitle = stringResource(R.string.set_autoplay_body)) {
+                    IosSwitch(prefs.autoplay, { v -> set { copy(autoplay = v) } })
+                }
+                GroupRow(stringResource(R.string.set_skip_silence), icon = R.drawable.ph_skip_forward_fill, iconColor = Tints.grey, subtitle = stringResource(R.string.set_skip_silence_body), divider = false) {
+                    IosSwitch(prefs.skipSilence, { v -> set { copy(skipSilence = v) } })
+                }
             }
+            GroupGap()
         }
 
         // Sound
-        item {
-            Section(stringResource(R.string.set_sound)) {
-                Card(Modifier.clickable(onClick = nav::effects)) {
-                    Text(stringResource(R.string.set_equalizer), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                    Text(stringResource(R.string.set_equalizer_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+        item(key = "sound") {
+            GroupedSection(header = stringResource(R.string.set_sound)) {
+                GroupRow(stringResource(R.string.set_equalizer), icon = R.drawable.ph_equalizer_fill, iconColor = Tints.indigo, subtitle = stringResource(R.string.set_equalizer_body), chevron = true, onClick = nav::effects)
+                GroupRow(stringResource(R.string.set_haptics), icon = R.drawable.ph_headphones_fill, iconColor = Tints.teal, subtitle = stringResource(R.string.set_haptics_body)) {
+                    IosSwitch(prefs.haptics, { v -> set { copy(haptics = v) } })
                 }
-                Toggle(stringResource(R.string.set_haptics), stringResource(R.string.set_haptics_body), prefs.haptics) { set { copy(haptics = it) } }
-                Toggle(stringResource(R.string.set_pulse), null, prefs.bassPulse) { set { copy(bassPulse = it) } }
+                GroupRow(stringResource(R.string.set_pulse), icon = R.drawable.ph_vinyl_record_fill, iconColor = Tints.orange, divider = false) {
+                    IosSwitch(prefs.bassPulse, { v -> set { copy(bassPulse = v) } })
+                }
             }
+            GroupGap()
         }
 
-        // Lyrics
-        item {
-            Section(stringResource(R.string.set_lyrics)) {
-                Card {
-                    Text(stringResource(R.string.set_lyrics_source), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                    Spacer(Modifier.height(10.dp))
-                    val options = listOf(
-                        LyricsSource.Auto to R.string.lyrics_auto,
-                        LyricsSource.Lrclib to R.string.lyrics_lrclib,
-                        LyricsSource.YouTube to R.string.lyrics_youtube,
-                    )
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        options.forEachIndexed { i, (value, label) ->
-                            SegmentedButton(
-                                selected = prefs.lyricsSource == value,
-                                onClick = { set { copy(lyricsSource = value) } },
-                                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                                colors = segmentColors(),
-                            ) { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
+        // Lyrics and look
+        item(key = "look") {
+            GroupedSection(header = stringResource(R.string.set_lyrics_and_look), footer = stringResource(R.string.set_lyrics_footer)) {
+                GroupRow(
+                    lyricsTitle, icon = R.drawable.ph_quotes_fill, iconColor = Tints.pink,
+                    value = if (prefs.lyricsSource == LyricsSource.Auto) stringResource(R.string.lyrics_auto) else prefs.lyricsSource.label,
+                    chevron = true,
+                    onClick = {
+                        choosing = lyricsTitle to LyricsSource.entries.map { s ->
+                            Choice(if (s == LyricsSource.Auto) lyricsAuto else s.label, prefs.lyricsSource == s) { set { copy(lyricsSource = s) } }
                         }
-                    }
+                    },
+                )
+                GroupRow(
+                    styleTitle, icon = R.drawable.ph_disc_fill, iconColor = Tints.grey,
+                    value = styles.firstOrNull { it.first == prefs.playerStyle }?.second, chevron = true,
+                    onClick = { choosing = styleTitle to styles.map { (v, label) -> Choice(label, prefs.playerStyle == v) { set { copy(playerStyle = v) } } } },
+                )
+                GroupRow(stringResource(R.string.set_cover_colors), icon = R.drawable.ph_palette_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_cover_colors_body), divider = false) {
+                    IosSwitch(prefs.coverColors, { v -> set { copy(coverColors = v) } })
                 }
             }
-        }
-
-        // Look
-        item {
-            Section(stringResource(R.string.set_look)) {
-                Card {
-                    Text(stringResource(R.string.set_player_style), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                    Text(stringResource(R.string.set_player_style_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
-                    Spacer(Modifier.height(10.dp))
-                    val styles = listOf("Classic" to R.string.player_style_classic, "Vinyl" to R.string.player_style_vinyl)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        styles.forEachIndexed { i, (value, label) ->
-                            SegmentedButton(
-                                selected = prefs.playerStyle == value,
-                                onClick = { set { copy(playerStyle = value) } },
-                                shape = SegmentedButtonDefaults.itemShape(i, styles.size),
-                                colors = segmentColors(),
-                            ) { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
-                        }
-                    }
-                }
-                Toggle(stringResource(R.string.set_cover_colors), stringResource(R.string.set_cover_colors_body), prefs.coverColors) { set { copy(coverColors = it) } }
-                Toggle(stringResource(R.string.set_pure_black), stringResource(R.string.set_pure_black_body), prefs.pureBlack) { set { copy(pureBlack = it) } }
-            }
+            GroupGap()
         }
 
         // Storage
-        item {
-            Section(stringResource(R.string.set_storage)) {
-                Card {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.set_cache), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                            Text(
-                                stringResource(R.string.set_cache_body, Formatter.formatShortFileSize(context, cache)),
-                                style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
-                            )
-                        }
-                        TextButton(onClick = { graph.clearAudioCache(); cache = graph.audioCacheBytes() }) {
-                            Text(stringResource(R.string.set_clear_cache), color = hidara.fg0)
-                        }
-                    }
-                }
-                DownloadsCard()
+        item(key = "storage") {
+            val bytes by graph.downloads.bytes.collectAsState(0L)
+            val songs by graph.downloads.songs.collectAsState(emptyList())
+            var confirming by remember { mutableStateOf(false) }
+            if (confirming) {
+                AlertDialog(
+                    onDismissRequest = { confirming = false },
+                    containerColor = hidara.bg1,
+                    text = { Text(stringResource(R.string.set_downloads_confirm, songs.size), style = MaterialTheme.typography.bodyMedium) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirming = false
+                            scope.launch { graph.downloads.removeAll() }
+                        }) { Text(stringResource(R.string.set_downloads_clear), color = hidara.danger) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel), color = hidara.fg1) } },
+                )
             }
+            GroupedSection(header = stringResource(R.string.set_storage), footer = stringResource(R.string.downloads_private)) {
+                GroupRow(
+                    stringResource(R.string.set_cache), icon = R.drawable.ph_hard_drives_fill, iconColor = Tints.grey,
+                    value = Formatter.formatShortFileSize(context, cache),
+                )
+                GroupRow(stringResource(R.string.set_clear_cache), titleColor = hidara.accent, onClick = { graph.clearAudioCache(); cache = graph.audioCacheBytes() })
+                GroupRow(
+                    stringResource(R.string.set_downloads), icon = R.drawable.ph_download_simple_fill, iconColor = Tints.blue,
+                    subtitle = pluralStringResource(R.plurals.set_downloads_body, songs.size, Formatter.formatShortFileSize(context, bytes), songs.size),
+                    divider = songs.isNotEmpty(),
+                )
+                if (songs.isNotEmpty()) GroupRow(stringResource(R.string.set_downloads_clear), titleColor = hidara.danger, divider = false, onClick = { confirming = true })
+            }
+            GroupGap()
         }
 
         // Updates: only the website APK updates itself
         if (graph.updater.enabled) {
-            item {
-                Section(stringResource(R.string.set_updates)) {
+            item(key = "updates") {
+                GroupedSection(header = stringResource(R.string.set_updates)) {
                     UpdateCard()
-                    Toggle(stringResource(R.string.update_auto), stringResource(R.string.update_auto_body), prefs.autoUpdate) { set { copy(autoUpdate = it) } }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
+                    GroupRow(stringResource(R.string.update_auto), subtitle = stringResource(R.string.update_auto_body), divider = false) {
+                        IosSwitch(prefs.autoUpdate, { v -> set { copy(autoUpdate = v) } })
+                    }
                 }
+                GroupGap()
             }
         }
 
         // About
-        item {
-            Section(stringResource(R.string.about)) { AboutCard(onLicenses = nav::licenses) }
-        }
-    }
-}
-
-/** Downloads: how much space, where they live, and removing them all. */
-@Composable
-private fun DownloadsCard() {
-    val context = LocalContext.current
-    val graph = context.graph
-    val scope = rememberCoroutineScope()
-    val bytes by graph.downloads.bytes.collectAsState(0L)
-    val songs by graph.downloads.songs.collectAsState(emptyList())
-    var confirming by remember { mutableStateOf(false) }
-    if (confirming) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirming = false },
-            containerColor = hidara.bg1,
-            text = { Text(stringResource(R.string.set_downloads_confirm, songs.size), style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    scope.launch { graph.downloads.removeAll() }
-                }) { Text(stringResource(R.string.set_downloads_clear), color = hidara.danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.set_downloads), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                Text(
-                    pluralStringResource(R.plurals.set_downloads_body, songs.size, Formatter.formatShortFileSize(context, bytes), songs.size),
-                    style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
-                )
-            }
-            if (songs.isNotEmpty()) {
-                TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.set_downloads_clear), color = hidara.fg0) }
+        item(key = "about") {
+            GroupedSection(header = stringResource(R.string.about)) {
+                AboutCard()
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
+                GroupRow(stringResource(R.string.about_version_row), value = com.nimaa.hidara.data.update.currentVersionLabel)
+                GroupRow(stringResource(R.string.licenses_title), chevron = true, divider = false, onClick = nav::licenses)
             }
         }
     }
 }
 
-@Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = PageGutter)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg1)
-        Spacer(Modifier.height(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-        Spacer(Modifier.height(28.dp))
-    }
-}
-
-/** One setting, on its own surface step: no outline, as in the desktop's flat style. */
+/** A rounded grey card for a group of controls (the sound effects). */
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         Modifier
+            .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .background(hidara.bg1)
             .then(modifier)
             .padding(16.dp),
@@ -321,81 +316,29 @@ fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: String, body: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Card(Modifier.clickable { onChange(!checked) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-                body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = hidara.fg2) }
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = checked,
-                onCheckedChange = onChange,
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = hidara.fg0, checkedThumbColor = hidara.bg0,
-                    uncheckedTrackColor = hidara.bg2, uncheckedThumbColor = hidara.fg2, uncheckedBorderColor = hidara.bg3,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Quality(title: String, value: StreamQuality, onChange: (StreamQuality) -> Unit) {
-    Card {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
-        Spacer(Modifier.height(10.dp))
-        val options = listOf(
-            StreamQuality.High to R.string.quality_high,
-            StreamQuality.Normal to R.string.quality_normal,
-            StreamQuality.DataSaver to R.string.quality_saver,
-        )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (q, label) ->
-                SegmentedButton(
-                    selected = value == q,
-                    onClick = { onChange(q) },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    colors = segmentColors(),
-                ) { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
-            }
-        }
-    }
-}
-
-@Composable
-fun segmentColors() = SegmentedButtonDefaults.colors(
-    activeContainerColor = hidara.fg0, activeContentColor = hidara.bg0, activeBorderColor = hidara.fg0,
-    inactiveContainerColor = hidara.bg2, inactiveContentColor = hidara.fg1, inactiveBorderColor = hidara.bg3,
-)
-
-@Composable
 fun sliderColors() = SliderDefaults.colors(
-    thumbColor = hidara.fg0, activeTrackColor = hidara.fg0, inactiveTrackColor = hidara.bg3,
-    activeTickColor = hidara.bg0, inactiveTickColor = hidara.fg2,
+    thumbColor = Color.White, activeTrackColor = hidara.accent, inactiveTrackColor = hidara.bg3,
+    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
 )
 
 /** The credit, as on desktop: NiMAA, and the alias while it's held. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AboutCard(onLicenses: () -> Unit) {
+private fun AboutCard() {
     var alias by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    Card {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Mark(size = 30.dp)
             Spacer(Modifier.width(10.dp))
             Wordmark()
         }
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.about_version, com.nimaa.hidara.data.update.currentVersionLabel), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = "file:///android_asset/nimaa.jpg",
                 contentDescription = null,
-                modifier = Modifier.size(52.dp).clip(CircleShape).background(hidara.bg2),
+                modifier = Modifier.size(48.dp).clip(CircleShape).background(hidara.bg2),
             )
             Spacer(Modifier.width(14.dp))
             Column {
@@ -414,23 +357,18 @@ private fun AboutCard(onLicenses: () -> Unit) {
                 Text(stringResource(R.string.about_for), style = MaterialTheme.typography.bodySmall, color = hidara.fg1)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.about_place), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.about_licenses),
-            style = MaterialTheme.typography.bodySmall,
-            color = hidara.fg1,
-            modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onLicenses).padding(vertical = 8.dp),
-        )
     }
 }
 
 /** Settings › About › Open-source licenses: what hidara is built with, and under which license. */
 @Composable
-fun LicensesScreen(contentPadding: PaddingValues) {
+fun LicensesScreen() {
+    val nav = LocalNav.current
     val parts = listOf(
         "NewPipe Extractor" to "GPL-3.0",
+        "Lyrics sources and the look, after BitChord" to "GPL-3.0",
         "AndroidX Media3, Jetpack Compose, Room, WorkManager, DataStore, WebKit" to "Apache-2.0",
         "OkHttp" to "Apache-2.0",
         "Coil" to "Apache-2.0",
@@ -439,30 +377,20 @@ fun LicensesScreen(contentPadding: PaddingValues) {
         "Phosphor icons" to "MIT",
         "Figtree, Unbounded" to "SIL OFL 1.1",
     )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item { BackBar() }
+    TabPage(title = stringResource(R.string.licenses_title), onBack = { nav.back() }, actions = {}) {
         item {
-            PageTitle(stringResource(R.string.licenses_title), Modifier.padding(horizontal = PageGutter))
-            Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(R.string.licenses_note), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
-                modifier = Modifier.padding(horizontal = PageGutter),
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
             )
-            Spacer(Modifier.height(16.dp))
-        }
-        items(parts.size) { i ->
-            val (name, license) = parts[i]
-            Row(Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = MaterialTheme.typography.bodyMedium, color = hidara.fg0, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                Text(license, style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+            GroupedSection {
+                parts.forEachIndexed { i, (name, license) -> GroupRow(name, value = license, divider = i < parts.lastIndex) }
             }
-        }
-        item {
             Text(
                 stringResource(R.string.licenses_lyrics), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
-                modifier = Modifier.padding(horizontal = PageGutter, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
             )
         }
     }
 }
+

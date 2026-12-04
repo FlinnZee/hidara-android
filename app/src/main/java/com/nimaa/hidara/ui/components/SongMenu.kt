@@ -1,48 +1,74 @@
 package com.nimaa.hidara.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.nimaa.hidara.R
 import com.nimaa.hidara.data.db.DownloadState
 import com.nimaa.hidara.data.model.Song
@@ -68,22 +94,155 @@ fun shareSong(context: Context, song: Song) {
     )
 }
 
-/** Everything that can be done with one song, as a sheet. [extra] adds context actions (remove from playlist). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** One thing a menu can do. */
+data class MenuAction(val label: String, val icon: Int, val destructive: Boolean = false, val active: Boolean = false, val onClick: () -> Unit)
+
+/**
+ * A menu as iOS draws one over a held item: everything behind blurs and dims,
+ * the item itself is shown on its own card, a row of big quick actions under
+ * it, then the list of everything else on frosted grey, label left and
+ * glyph right. It springs up from a touch smaller; a tap outside closes it.
+ */
+@Composable
+fun IosMenu(
+    onDismiss: () -> Unit,
+    header: (@Composable () -> Unit)? = null,
+    quick: List<MenuAction> = emptyList(),
+    groups: List<List<MenuAction>> = emptyList(),
+    extra: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.let { w ->
+                w.setDimAmount(0.42f)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    w.attributes = w.attributes.apply { blurBehindRadius = 64 }
+                }
+            }
+        }
+        val haptics = LocalHapticFeedback.current
+        val rise = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            rise.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = 0.88f + 0.12f * rise.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = rise.value.coerceIn(0f, 1f)
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    }
+                    .verticalScroll(rememberScrollState())
+                    .clickable(remember { MutableInteractionSource() }, null) {},
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                header?.let {
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MenuFill)) { it() }
+                }
+                if (quick.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        quick.forEach { action -> QuickAction(action, Modifier.weight(1f)) }
+                    }
+                }
+                if (groups.any { it.isNotEmpty() } || extra != null) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MenuFill)) {
+                        val visible = groups.filter { it.isNotEmpty() }
+                        visible.forEachIndexed { g, group ->
+                            group.forEachIndexed { i, action ->
+                                MenuItem(action, divider = i < group.lastIndex)
+                            }
+                            if (g < visible.lastIndex || extra != null) Box(Modifier.fillMaxWidth().height(7.dp).background(Color.Black.copy(alpha = 0.35f)))
+                        }
+                        extra?.invoke(this)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val MenuFill = Color(0xF2252527)
+
+@Composable
+private fun QuickAction(action: MenuAction, modifier: Modifier) {
+    Column(
+        modifier
+            .height(70.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MenuFill)
+            .clickable(onClick = action.onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(action.icon), null, tint = if (action.active) hidara.accent else hidara.fg0, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(action.label, style = MaterialTheme.typography.labelMedium, color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun MenuItem(action: MenuAction, divider: Boolean) {
+    MenuRow(action.icon, action.label, destructive = action.destructive, divider = divider, onClick = action.onClick)
+}
+
+/** A row of a menu: what it does on the left, its glyph on the right. */
+@Composable
+fun MenuRow(icon: Int, label: String, destructive: Boolean = false, divider: Boolean = true, onClick: () -> Unit) {
+    val color = if (destructive) hidara.danger else hidara.fg0
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // 0: no glyph (a choice that isn't the chosen one)
+            if (icon != 0) Icon(painterResource(icon), null, tint = color, modifier = Modifier.size(20.dp))
+        }
+        if (divider) HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.1f))
+    }
+}
+
+/** The held item at the top of a menu: art, title, who. */
+@Composable
+fun MenuHeader(cover: String?, title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(cover, Modifier.size(56.dp), shape = MaterialTheme.shapes.small)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Everything that can be done with one song. [extra] adds context actions (remove from playlist). */
 @Composable
 fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -> Unit) -> Unit)? = null) {
     val context = LocalContext.current
     val graph = context.graph
     val nav = LocalNav.current
     val toast = LocalToast.current
-    val scope = rememberCoroutineScope()
     val liked by graph.library.likedIds.collectAsState(emptySet())
     val download by graph.downloads.observe(song.id).collectAsState(null)
     var picking by remember { mutableStateOf(false) }
     val isLiked = song.id in liked
 
     fun close() = onDismiss()
-    // Work started from the sheet outlives it: the sheet's own scope ends the moment it closes
+    // Work started from the menu outlives it: the menu's own scope ends the moment it closes
     val app = graph.scope
     fun say(text: String) = app.launch { toast.showSnackbar(text) }
 
@@ -91,100 +250,50 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
         AddToPlaylistSheet(listOf(song), onDismiss = { picking = false; close() })
         return
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1) {
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 8.dp)) {
-            Row(Modifier.padding(horizontal = PageGutter, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(song.thumbnail, Modifier.size(52.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            // The four things done most, as round buttons
-            val downloading = stringResource(R.string.download_started)
-            val saved = download?.state == DownloadState.Done || download?.state == DownloadState.Running
-            Row(Modifier.fillMaxWidth().padding(horizontal = PageGutter - 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                RoundAction(
-                    if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
-                    stringResource(if (isLiked) R.string.unlike else R.string.like),
-                    active = isLiked,
-                ) { app.launch { setLiked(context, song, !isLiked) }; close() }
-                if (!song.isLocalFile) {
-                    RoundAction(
-                        if (saved) R.drawable.ph_check_circle_fill else R.drawable.ph_download_simple,
-                        stringResource(if (saved) R.string.remove_download else R.string.download),
-                        active = saved,
-                    ) {
-                        if (saved) app.launch { graph.downloads.remove(song.id) } else {
-                            app.launch { graph.downloads.add(listOf(song)) }
-                            say(downloading)
-                        }
-                        close()
+    val downloading = stringResource(R.string.download_started)
+    val saved = download?.state == DownloadState.Done || download?.state == DownloadState.Running
+    val playNext = stringResource(R.string.playing_next)
+    val queued = stringResource(R.string.added_to_queue)
+    val quick = buildList {
+        add(
+            MenuAction(stringResource(if (isLiked) R.string.unlike else R.string.like), if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart, active = isLiked) {
+                app.launch { setLiked(context, song, !isLiked) }; close()
+            },
+        )
+        if (!song.isLocalFile) {
+            add(
+                MenuAction(stringResource(if (saved) R.string.remove_download else R.string.download), if (saved) R.drawable.ph_check_circle_fill else R.drawable.ph_download_simple, active = saved) {
+                    if (saved) app.launch { graph.downloads.remove(song.id) } else {
+                        app.launch { graph.downloads.add(listOf(song)) }
+                        say(downloading)
                     }
-                }
-                RoundAction(R.drawable.ph_plus, stringResource(R.string.playlist_short)) { picking = true }
-                if (!song.isLocalFile) {
-                    RoundAction(R.drawable.ph_share_network, stringResource(R.string.share)) { shareSong(context, song); close() }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            val playNext = stringResource(R.string.playing_next)
-            val queued = stringResource(R.string.added_to_queue)
-            MenuRow(R.drawable.ph_queue, stringResource(R.string.play_next)) {
-                graph.player.playNext(listOf(song)); say(playNext); close()
-            }
-            MenuRow(R.drawable.ph_list_plus, stringResource(R.string.add_to_queue)) {
-                graph.player.addToQueue(listOf(song)); say(queued); close()
-            }
-            if (!song.isLocalFile) {
-                MenuRow(R.drawable.ph_radio, stringResource(R.string.start_radio)) {
-                    graph.player.radio(song); close()
-                }
-            }
-            song.album?.takeIf { !it.id.startsWith("localalbum") }?.let { album ->
-                MenuRow(R.drawable.ph_folder, stringResource(R.string.go_to_album)) { nav.album(album.id); close() }
-            }
-            song.artists.firstOrNull { it.id != null }?.let { artist ->
-                MenuRow(R.drawable.ph_user_circle, stringResource(R.string.go_to_artist, artist.name)) {
-                    nav.artist(artist.id!!); close()
-                }
-            }
-            extra?.invoke { close() }
+                    close()
+                },
+            )
+        }
+        add(MenuAction(stringResource(R.string.playlist_short), R.drawable.ph_plus_circle) { picking = true })
+        if (!song.isLocalFile) add(MenuAction(stringResource(R.string.share), R.drawable.ph_export) { shareSong(context, song); close() })
+    }
+    val queue = listOf(
+        MenuAction(stringResource(R.string.play_next), R.drawable.ph_queue) { graph.player.playNext(listOf(song)); say(playNext); close() },
+        MenuAction(stringResource(R.string.add_to_queue), R.drawable.ph_list_plus) { graph.player.addToQueue(listOf(song)); say(queued); close() },
+    )
+    val go = buildList {
+        if (!song.isLocalFile) add(MenuAction(stringResource(R.string.start_radio), R.drawable.ph_radio) { graph.player.radio(song); close() })
+        song.album?.takeIf { !it.id.startsWith("localalbum") }?.let { album ->
+            add(MenuAction(stringResource(R.string.go_to_album), R.drawable.ph_vinyl_record) { nav.album(album.id); close() })
+        }
+        song.artists.firstOrNull { it.id != null }?.let { artist ->
+            add(MenuAction(stringResource(R.string.go_to_artist, artist.name), R.drawable.ph_microphone_stage) { nav.artist(artist.id!!); close() })
         }
     }
-}
-
-/** A round button with its label under it, for the song menu's top row. */
-@Composable
-private fun RoundAction(icon: Int, label: String, active: Boolean = false, onClick: () -> Unit) {
-    Column(
-        Modifier.width(80.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                .background(if (active) hidara.accent.copy(alpha = 0.2f) else hidara.bg2),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(icon), null, tint = if (active) hidara.accent else hidara.fg0, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-fun MenuRow(icon: Int, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = PageGutter, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), null, tint = hidara.fg1, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(18.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = hidara.fg0)
-    }
+    IosMenu(
+        onDismiss = onDismiss,
+        header = { MenuHeader(song.thumbnail, song.title, song.artistLine) },
+        quick = quick,
+        groups = listOf(queue, go),
+        extra = extra?.let { e -> { e { close() } } },
+    )
 }
 
 /** Pick a playlist (or make one) for [songs]. YouTube Music playlists show too when signed in. */
@@ -194,7 +303,6 @@ fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val graph = context.graph
     val toast = LocalToast.current
-    val scope = rememberCoroutineScope()
     val playlists by graph.library.playlists.collectAsState(emptyList())
     var naming by remember { mutableStateOf(false) }
     // Saved on the app's scope: this sheet closes straight away, and its own scope would cancel the save
@@ -220,29 +328,52 @@ fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
             },
         )
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = hidara.bg1, dragHandle = { SheetGrabber() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 8.dp)) {
             Text(
-                stringResource(R.string.add_to_playlist), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0,
-                modifier = Modifier.padding(horizontal = PageGutter, vertical = 8.dp),
+                stringResource(R.string.add_to_playlist), style = MaterialTheme.typography.titleLarge, color = hidara.fg0,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
-            MenuRow(R.drawable.ph_plus, stringResource(R.string.new_playlist)) { naming = true }
+            Row(
+                Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(hidara.bg2), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ph_plus), null, tint = hidara.accent)
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(stringResource(R.string.new_playlist), style = MaterialTheme.typography.titleMedium, color = hidara.accent)
+            }
             for (playlist in playlists) {
                 val has = playlist.id in holding
-                MenuRow(if (has) R.drawable.ph_check_circle_fill else R.drawable.ph_music_notes, playlist.name) {
-                    app.launch {
-                        val added = graph.library.addToPlaylist(playlist.id, songs)
-                        if (added.isNotEmpty()) playlist.ytmId?.let { runCatching { graph.ytm.addToPlaylist(it, added) } }
-                        toast.showSnackbar(
-                            if (added.isEmpty()) context.getString(R.string.already_in, playlist.name)
-                            else context.getString(R.string.added_to, playlist.name),
-                        )
-                    }
-                    onDismiss()
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        app.launch {
+                            val added = graph.library.addToPlaylist(playlist.id, songs)
+                            if (added.isNotEmpty()) playlist.ytmId?.let { runCatching { graph.ytm.addToPlaylist(it, added) } }
+                            toast.showSnackbar(
+                                if (added.isEmpty()) context.getString(R.string.already_in, playlist.name)
+                                else context.getString(R.string.added_to, playlist.name),
+                            )
+                        }
+                        onDismiss()
+                    }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(playlist.thumbnail, Modifier.size(48.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(playlist.name, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (has) Icon(painterResource(R.drawable.ph_check_circle_fill), null, tint = hidara.accent, modifier = Modifier.size(22.dp))
                 }
             }
         }
     }
+}
+
+/** The little pill at the top of a sheet. */
+@Composable
+fun SheetGrabber() {
+    Box(Modifier.padding(top = 8.dp, bottom = 10.dp).size(36.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(hidara.bg3))
 }
 
 @Composable
@@ -251,6 +382,7 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = hidara.bg1,
+        shape = RoundedCornerShape(16.dp),
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {
             OutlinedTextField(
@@ -258,11 +390,15 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
                 onValueChange = { name = it },
                 singleLine = true,
                 label = { Text(stringResource(R.string.playlist_name)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = hidara.accent, unfocusedBorderColor = hidara.bg3,
+                    focusedLabelColor = hidara.accent, cursorColor = hidara.accent,
+                ),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) }
+            TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save), color = hidara.accent) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = hidara.fg1) } },
     )
 }

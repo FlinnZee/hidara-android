@@ -5,32 +5,29 @@ import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import com.nimaa.hidara.player.PlayerHub
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,17 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -63,29 +57,36 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nimaa.hidara.R
 import com.nimaa.hidara.graph
+import com.nimaa.hidara.player.PlayerHub
 import com.nimaa.hidara.ui.LocalNav
 import com.nimaa.hidara.ui.Nav
+import com.nimaa.hidara.ui.components.LocalBottomInset
+import com.nimaa.hidara.ui.components.LocalGlass
 import com.nimaa.hidara.ui.components.LocalToast
+import com.nimaa.hidara.ui.components.glassSource
+import com.nimaa.hidara.ui.components.rememberGlassBackdrop
+import com.nimaa.hidara.ui.explore.CategoryScreen
+import com.nimaa.hidara.ui.explore.ExploreScreen
 import com.nimaa.hidara.ui.home.HomeScreen
 import com.nimaa.hidara.ui.library.HistoryScreen
 import com.nimaa.hidara.ui.library.LibraryScreen
+import com.nimaa.hidara.ui.library.LibraryShelfScreen
 import com.nimaa.hidara.ui.library.LikedScreen
+import com.nimaa.hidara.ui.mix.MixScreen
 import com.nimaa.hidara.ui.onboarding.Welcome
 import com.nimaa.hidara.ui.pages.AlbumScreen
 import com.nimaa.hidara.ui.pages.ArtistScreen
 import com.nimaa.hidara.ui.pages.LocalPlaylistScreen
 import com.nimaa.hidara.ui.pages.PlaylistScreen
-import com.nimaa.hidara.ui.player.MiniPlayer
 import com.nimaa.hidara.ui.player.NowPlaying
 import com.nimaa.hidara.ui.search.SearchScreen
 import com.nimaa.hidara.ui.settings.EffectsScreen
+import com.nimaa.hidara.ui.settings.LicensesScreen
 import com.nimaa.hidara.ui.settings.SettingsScreen
 import com.nimaa.hidara.ui.settings.SignInScreen
 import com.nimaa.hidara.ui.theme.Motion
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.update.WhatsNew
-import com.nimaa.hidara.ui.mix.MixScreen
-import com.nimaa.hidara.ui.settings.LicensesScreen
 import com.nimaa.hidara.ui.wrapped.WrappedScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -94,18 +95,21 @@ enum class Tab(
     val route: String,
     @param:StringRes val label: Int,
     @param:DrawableRes val icon: Int,
-    @param:DrawableRes val selectedIcon: Int,
 ) {
-    Home("home", R.string.tab_home, R.drawable.ph_house_simple, R.drawable.ph_house_simple_fill),
-    Search("search", R.string.tab_search, R.drawable.ph_magnifying_glass, R.drawable.ph_magnifying_glass_fill),
-    Library("library", R.string.tab_library, R.drawable.ph_books, R.drawable.ph_books_fill),
-    Wrapped("wrapped", R.string.tab_wrapped, R.drawable.ph_sparkle, R.drawable.ph_sparkle_fill),
+    Home("home", R.string.tab_home, R.drawable.ph_house_simple_fill),
+    Explore("explore", R.string.tab_explore, R.drawable.ph_squares_four_fill),
+    Library("library", R.string.tab_library, R.drawable.ph_playlist_fill),
+    Search("search", R.string.tab_search, R.drawable.ph_magnifying_glass),
 }
 
 /** Links and taps from outside the app (the notification, a shared YouTube link). */
 val Incoming = MutableStateFlow<Intent?>(null)
 
-/** Tabs at the bottom, pages above, the mini player between; Now Playing slides over it all. */
+/**
+ * The frame: pages, the glass tab bar floating over them (with the playing
+ * song in it), and Now Playing as a sheet that rises over everything. While
+ * it's up, the page behind sinks back a little, as a card under a card.
+ */
 @Composable
 fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val graph = LocalContext.current.graph
@@ -129,13 +133,12 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val nav = remember(navController) { Nav(navController) { playerOpen = true } }
-    // The dock steps aside while a page scrolls down and comes back on the way up
-    var dockShown by remember { mutableStateOf(true) }
-    val dockScroll = remember { DockScroll { dockShown = it } }
-    val dockHidden by androidx.compose.animation.core.animateFloatAsState(
-        if (dockShown) 0f else 1f, androidx.compose.animation.core.tween(Motion.MEDIUM), label = "dock",
-    )
-    LaunchedEffect(route) { dockShown = true }
+    val glass = rememberGlassBackdrop()
+
+    // Scrolling down folds the tab bar into one row, scrolling up opens it again
+    var folded by remember { mutableStateOf(false) }
+    val foldScroll = remember { FoldScroll { folded = it } }
+    LaunchedEffect(route) { folded = false }
 
     LaunchedEffect(Unit) {
         graph.player.connect()
@@ -193,6 +196,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
 
     fun openTab(target: Tab) {
         tab = target
+        folded = false
         navController.navigate(target.route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -200,77 +204,110 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         }
     }
 
-    CompositionLocalProvider(LocalNav provides nav, LocalToast provides toast) {
-        Box(Modifier.fillMaxSize()) {
-            Scaffold(
-                containerColor = hidara.bg0,
-                contentWindowInsets = WindowInsets(0.dp),
-                snackbarHost = {
-                    SnackbarHost(toast) { data ->
-                        Snackbar(
-                            data,
-                            actionOnNewLine = data.visuals.message.length > 60,
-                            containerColor = hidara.bg2,
-                            contentColor = hidara.fg0,
-                            actionColor = hidara.accent,
-                            dismissActionContentColor = hidara.fg1,
-                        )
-                    }
-                },
-                bottomBar = {
-                    if (route != "signin") {
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val away = with(density) { (DockHeight + 10.dp).toPx() } +
-                            WindowInsets.navigationBars.getBottom(density)
-                        // Lists fade out under the floating player instead of showing around its edges
-                        Column(
-                            Modifier
-                                .graphicsLayer { translationY = dockHidden * away }
-                                .background(
-                                    Brush.verticalGradient(0f to Color.Transparent, 0.3f to hidara.bg0.copy(alpha = 0.9f), 1f to hidara.bg0),
-                                ),
-                        ) {
-                            current?.let { song ->
-                                // With the dock away the player drops into its place, still above the system bar
-                                val inset = WindowInsets.navigationBars.getBottom(density).toFloat()
-                                MiniPlayer(song, onOpen = { playerOpen = true }, modifier = Modifier.graphicsLayer { translationY = -dockHidden * inset })
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            Dock(current = Tab.entries.firstOrNull { it.route == route } ?: tab, onSelect = ::openTab)
+    val showBar = route != "signin"
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = if (showBar) tabBarReach(current != null) + navInset + 14.dp else navInset
+    val pad = PaddingValues(bottom = bottomInset)
+    val sunk by animateFloatAsState(if (playerOpen && current != null) 1f else 0f, tween(480, easing = Motion.sheet), label = "sunk")
+
+    CompositionLocalProvider(
+        LocalNav provides nav,
+        LocalToast provides toast,
+        LocalBottomInset provides bottomInset,
+        LocalGlass provides glass,
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = 1f - 0.07f * sunk
+                        scaleX = s
+                        scaleY = s
+                        if (sunk > 0f) {
+                            shape = RoundedCornerShape((28 * sunk).dp)
+                            clip = true
                         }
+                    },
+            ) {
+                Box(Modifier.fillMaxSize().glassSource(glass).background(hidara.bg0)) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Tab.Home.route,
+                        modifier = Modifier.fillMaxSize().nestedScroll(foldScroll),
+                        enterTransition = {
+                            if (Tab.entries.any { it.route == targetState.destination.route }) fadeIn(tween(Motion.MEDIUM))
+                            else slideInHorizontally(tween(380, easing = Motion.sheet)) { it } + fadeIn(tween(200))
+                        },
+                        exitTransition = {
+                            if (Tab.entries.any { it.route == targetState.destination.route }) fadeOut(tween(Motion.SHORT))
+                            else slideOutHorizontally(tween(380, easing = Motion.sheet)) { -it / 4 } + fadeOut(tween(380))
+                        },
+                        popEnterTransition = { slideInHorizontally(tween(380, easing = Motion.sheet)) { -it / 4 } + fadeIn(tween(380)) },
+                        popExitTransition = { slideOutHorizontally(tween(340, easing = Motion.sheet)) { it } + fadeOut(tween(300)) },
+                    ) {
+                        composable(Tab.Home.route) { HomeScreen(onSearch = { openTab(Tab.Search) }) }
+                        composable(Tab.Explore.route) { ExploreScreen() }
+                        composable(Tab.Search.route) { SearchScreen() }
+                        composable(Tab.Library.route) { LibraryScreen() }
+                        composable("library/{shelf}") { LibraryShelfScreen(it.arguments?.getString("shelf").orEmpty()) }
+                        composable("wrapped") { WrappedScreen(pad) }
+                        composable("album/{id}") { AlbumScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("local/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
+                            LocalPlaylistScreen(it.arguments?.getLong("id") ?: 0)
+                        }
+                        composable(
+                            "category/{id}?params={params}&title={title}",
+                            listOf(
+                                navArgument("params") { type = NavType.StringType; nullable = true },
+                                navArgument("title") { type = NavType.StringType; nullable = true },
+                            ),
+                        ) {
+                            CategoryScreen(
+                                it.arguments?.getString("id").orEmpty(),
+                                it.arguments?.getString("params"),
+                                it.arguments?.getString("title").orEmpty(),
+                            )
+                        }
+                        composable("history") { HistoryScreen() }
+                        composable("mix/{id}") { MixScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("licenses") { LicensesScreen() }
+                        composable("liked") { LikedScreen() }
+                        composable("settings") { SettingsScreen() }
+                        composable("effects") { EffectsScreen() }
+                        composable("signin") { Box(Modifier.padding(pad)) { SignInScreen() } }
                     }
-                },
-            ) { padding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = Tab.Home.route,
-                    modifier = Modifier.fillMaxSize().nestedScroll(dockScroll),
-                    enterTransition = { fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) + androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.easeOut)) { it / 24 } },
-                    exitTransition = { fadeOut(tween(Motion.SHORT)) },
-                ) {
-                    composable(Tab.Home.route) { HomeScreen(onSearch = { openTab(Tab.Search) }, contentPadding = padding) }
-                    composable(Tab.Search.route) { SearchScreen(padding) }
-                    composable(Tab.Library.route) { LibraryScreen(padding) }
-                    composable(Tab.Wrapped.route) { WrappedScreen(padding) }
-                    composable("album/{id}") { AlbumScreen(it.arguments?.getString("id").orEmpty(), padding) }
-                    composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id").orEmpty(), padding) }
-                    composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id").orEmpty(), padding) }
-                    composable("local/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
-                        LocalPlaylistScreen(it.arguments?.getLong("id") ?: 0, padding)
-                    }
-                    composable("history") { HistoryScreen(padding) }
-                    composable("mix/{id}") { MixScreen(it.arguments?.getString("id").orEmpty(), padding) }
-                    composable("licenses") { LicensesScreen(padding) }
-                    composable("liked") { LikedScreen(padding) }
-                    composable("settings") { SettingsScreen(padding) }
-                    composable("effects") { EffectsScreen(padding) }
-                    composable("signin") { Box(Modifier.padding(padding)) { SignInScreen() } }
                 }
+                if (showBar) {
+                    TabBar(
+                        current = Tab.entries.firstOrNull { it.route == route } ?: tab,
+                        onSelect = ::openTab,
+                        song = current,
+                        folded = folded && current != null,
+                        backdrop = glass,
+                        onOpenPlayer = { playerOpen = true },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+                SnackbarHost(toast, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset)) { data ->
+                    Snackbar(
+                        data,
+                        actionOnNewLine = data.visuals.message.length > 60,
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = hidara.bg2,
+                        contentColor = hidara.fg0,
+                        actionColor = hidara.accent,
+                        dismissActionContentColor = hidara.fg1,
+                    )
+                }
+                if (sunk > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * sunk)))
             }
             AnimatedVisibility(
                 visible = playerOpen && current != null,
-                enter = slideInVertically(tween(Motion.LONG, easing = Motion.easeOut)) { it / 3 } + fadeIn(tween(Motion.MEDIUM)),
-                exit = slideOutVertically(tween(Motion.MEDIUM)) { it / 3 } + fadeOut(tween(Motion.SHORT)),
+                enter = slideInVertically(tween(480, easing = Motion.sheet)) { it },
+                exit = slideOutVertically(tween(340, easing = FastOutLinearInEasing)) { it },
             ) {
                 current?.let { NowPlaying(it, onClose = { playerOpen = false }) }
             }

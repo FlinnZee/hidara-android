@@ -1,5 +1,46 @@
 [
   {
+    "version": "0.6.0",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "new",
+        "title": "A whole new hidara",
+        "text": "Every screen is new. Pages open with a big title that tucks into a frosted bar as you scroll. The tabs float on glass with the playing song right above them; scroll down and they fold into one slim row, scroll up and they open again. Search has its own round button, and Settings lives behind your picture at the top of each tab."
+      },
+      {
+        "kind": "new",
+        "title": "Now Playing, rebuilt",
+        "text": "The cover sits big at the top and sinks back when you pause. The cover's colours drift slowly behind everything. Under it: a line of the lyrics, a thin seek bar with the time left, bigger controls and the phone's volume. Lyrics and Up next open right inside the player, with the cover tucked into the corner. Pull the player down to close it."
+      },
+      {
+        "kind": "new",
+        "title": "Lyrics from seven places",
+        "text": "hidara now asks BetterLyrics, LyricsPlus, Unison, LRCLIB, KuGou, SimpMusic and YouTube Music at the same time and keeps the best timing it finds, word by word when anyone has it. Many more songs have lyrics now. In the lyrics, the quote button lets you pick another source for a song or nudge the timing."
+      },
+      {
+        "kind": "new",
+        "title": "Explore",
+        "text": "A new tab for when nothing's in mind: New releases, the Charts, and every mood and genre as a coloured tile. Search shows the same tiles before you type."
+      },
+      {
+        "kind": "better",
+        "title": "Hold a song",
+        "text": "Holding a song (or tapping its •••) blurs the page and opens a menu: like, download, add to a playlist or share at the top, then play next, queue, radio, album and artist."
+      },
+      {
+        "kind": "better",
+        "title": "Albums, artists and playlists",
+        "text": "Albums and playlists centre their cover with Play and Shuffle under it; artists open on a full-width picture with their radio one tap away. Library lists everything as rows, with your playlists as covers below."
+      },
+      {
+        "kind": "better",
+        "title": "Settings, regrouped",
+        "text": "Settings are in tidy groups with switches, the way a phone's own settings look."
+      }
+    ]
+  },
+  {
     "version": "0.5.0",
     "date": "2026-12-04",
     "items": [

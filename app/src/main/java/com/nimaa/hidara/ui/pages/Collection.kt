@@ -1,10 +1,9 @@
 package com.nimaa.hidara.ui.pages
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,67 +13,43 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.nimaa.hidara.R
-import com.nimaa.hidara.ui.LocalNav
 import com.nimaa.hidara.ui.components.Cover
 import com.nimaa.hidara.ui.components.PageGutter
-import com.nimaa.hidara.ui.components.PhosphorButton
-import com.nimaa.hidara.ui.components.PrimaryPill
-import com.nimaa.hidara.ui.theme.Figtree
+import com.nimaa.hidara.ui.components.TintPill
 import com.nimaa.hidara.ui.theme.hidara
 
-/** A back button at the top of a pushed page. */
-@Composable
-fun BackBar(trailing: (@Composable () -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 8.dp, end = 8.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val nav = LocalNav.current
-        PhosphorButton(R.drawable.ph_caret_left, stringResource(R.string.back), { nav.back() })
-        Spacer(Modifier.weight(1f))
-        trailing?.invoke()
-    }
-}
-
-val CollectionTitle = TextStyle(
-    fontFamily = Figtree,
-    fontWeight = FontWeight(800),
-    fontSize = 30.sp,
-    lineHeight = 33.sp,
-    letterSpacing = (-0.03).em,
-)
-
-/** The top of an album, playlist or liked-songs page: artwork, name, details, play and shuffle. */
+/**
+ * The top of an album, playlist, mix or Liked songs: the cover centred and
+ * lifted off the page, the name, who made it in the tint (tap for the artist),
+ * a quiet line of details, then Play and Shuffle side by side. The cover
+ * glows faintly behind it all, blurred.
+ */
 @Composable
 fun CollectionHeader(
     title: String,
@@ -89,10 +64,9 @@ fun CollectionHeader(
     art: (@Composable () -> Unit)? = null,
     /** The image blurred behind the header; the cover unless given. */
     backdrop: String? = cover,
-    actions: @Composable () -> Unit = {},
+    description: String? = null,
 ) {
-    Box(modifier) {
-        // The artwork, blurred and fading into the page behind the header
+    Box(modifier.fillMaxWidth()) {
         if (backdrop != null) {
             val blurs = android.os.Build.VERSION.SDK_INT >= 31
             AsyncImage(
@@ -101,58 +75,69 @@ fun CollectionHeader(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        alpha = if (blurs) 0.55f else 0.22f
+                        alpha = if (blurs) 0.5f else 0.18f
                         compositingStrategy = CompositingStrategy.Offscreen
                     }
                     .drawWithContent {
                         drawContent()
-                        drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.2f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                        drawRect(Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.6f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                     }
-                    .blur(70.dp, BlurredEdgeTreatment.Unbounded),
+                    .blur(80.dp, BlurredEdgeTreatment.Rectangle),
             )
         }
-    Column(Modifier.padding(horizontal = PageGutter)) {
-        if (art != null) art() else Cover(cover, Modifier.size(220.dp), shape = coverShape)
-        Spacer(Modifier.height(20.dp))
-        Text(title, style = CollectionTitle, color = hidara.fg0, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        lines.forEachIndexed { i, line ->
-            Spacer(Modifier.height(4.dp))
-            val clickable = i == 0 && onSubtitle != null
-            Text(
-                line,
-                style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
-                color = if (i == 0) hidara.fg1 else hidara.fg2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (clickable) Modifier.clickable(onClick = onSubtitle!!) else Modifier,
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            onPlay?.let { PrimaryPill(stringResource(R.string.play_all), it) }
-            onShuffle?.let {
-                OutlinedButton(
-                    onClick = it,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, hidara.bg3),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ph_shuffle), null, tint = hidara.fg0, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.shuffle), style = MaterialTheme.typography.labelLarge, color = hidara.fg0)
-                }
+        Column(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 60.dp, start = PageGutter, end = PageGutter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(250.dp).shadow(28.dp, coverShape, ambientColor = Color.Black, spotColor = Color.Black)) {
+                if (art != null) art() else Cover(cover, Modifier.size(250.dp), shape = coverShape)
             }
-            Spacer(Modifier.weight(1f))
-            actions()
+            Spacer(Modifier.height(18.dp))
+            Text(
+                title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = MaterialTheme.typography.headlineSmall.fontSize * 1.05f),
+                color = hidara.fg0, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
+            lines.forEachIndexed { i, line ->
+                val clickable = i == 0 && onSubtitle != null
+                Text(
+                    if (i == 0) line else line.uppercase(),
+                    style = if (i == 0) MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500), fontSize = MaterialTheme.typography.headlineSmall.fontSize * 0.95f)
+                    else MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500)),
+                    color = if (i == 0) hidara.accent else hidara.fg2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = if (i == 0) 2.dp else 6.dp).then(if (clickable) Modifier.clickable(onClick = onSubtitle!!) else Modifier),
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                onPlay?.let { TintPill(R.drawable.ph_play_fill, stringResource(R.string.play), it, Modifier.weight(1f)) }
+                onShuffle?.let { TintPill(R.drawable.ph_shuffle, stringResource(R.string.shuffle), it, Modifier.weight(1f)) }
+            }
+            description?.takeIf { it.isNotBlank() }?.let { text ->
+                var open by remember { mutableStateOf(false) }
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hidara.fg2,
+                    maxLines = if (open) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clickable { open = !open },
+                )
+            }
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(12.dp))
-    }
     }
 }
 
+/** "12 songs, 48 minutes" and the like, under a list. */
 @Composable
-fun HeaderIcon(icon: Int, label: String, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color = hidara.fg1) {
-    IconButton(onClick = onClick) { Icon(painterResource(icon), label, tint = tint) }
+fun ListFooter(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+        modifier = Modifier.padding(horizontal = PageGutter, vertical = 18.dp),
+    )
 }
 
 fun totalMinutes(durations: List<Long?>): Int = (durations.sumOf { it ?: 0L } / 60_000).toInt()

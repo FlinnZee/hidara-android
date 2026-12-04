@@ -116,3 +116,9 @@ enum class SearchFilter(val params: String?) {
     Artists("EgWKAQIgAWoMEA4QChADEAQQCRAF"),
     Playlists("EgeKAQQoAEABagwQDhAKEAMQBBAJEAU="),
 }
+
+/** A tile that opens a page of shelves: a mood, a genre, "Charts". [color] is YouTube Music's own (ARGB). */
+data class Category(val title: String, val browseId: String, val params: String?, val color: Long? = null)
+
+/** Explore: the shortcuts at its top, the moods and genres, and whatever shelves follow. */
+data class ExplorePage(val shortcuts: List<Category>, val moods: List<Category>, val shelves: List<Shelf>)

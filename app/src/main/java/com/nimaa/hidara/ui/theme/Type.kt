@@ -18,7 +18,7 @@ private fun variable(res: Int, weight: Int) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
 )
 
-/** The frame's one family, as on desktop: display, body and numbers. */
+/** The one family, as on desktop. */
 val Figtree = FontFamily(
     variable(R.font.figtree, 400),
     variable(R.font.figtree, 500),
@@ -30,71 +30,46 @@ val Figtree = FontFamily(
 /** Only for the wordmark. */
 val Unbounded = FontFamily(variable(R.font.unbounded, 600))
 
+private fun style(size: Int, weight: Int, line: Int, tracking: Double = 0.0) = TextStyle(
+    fontFamily = Figtree,
+    fontWeight = FontWeight(weight),
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = tracking.em,
+)
+
 /**
- * Page titles are big, heavy and lowercase, pulled tight: the type is the
- * design on screens that have little else yet. Everything under them is
- * small and quiet so the hierarchy is never in doubt.
+ * A music app's type scale: a big bold title at the top of each page, bold
+ * section headings, and quiet 16 and 13 for everything in a list. Large sizes
+ * pull in, small ones open up a little, so both read as the same voice.
  */
 val HidaraType = Typography(
-    // Page title ("library", "search")
-    displaySmall = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(800),
-        fontSize = 44.sp,
-        lineHeight = 44.sp,
-        letterSpacing = (-0.045).em,
-    ),
-    // Empty-state and section headings
-    headlineSmall = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(700),
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.01).em,
-    ),
+    // Large page title: "Home", "Library"
+    displayLarge = style(34, 800, 40, -0.022),
+    displaySmall = style(34, 800, 40, -0.022),
+    // An album or artist's name in its header
+    headlineLarge = style(28, 800, 33, -0.018),
+    // Section headings: "Recently played"
+    headlineMedium = style(22, 700, 27, -0.012),
+    // Sheet and dialog titles
+    headlineSmall = style(20, 700, 25, -0.01),
+    // Now Playing title, prominent rows
+    titleLarge = style(18, 700, 23, -0.006),
     // Row titles
-    titleMedium = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(600),
-        fontSize = 16.sp,
-        lineHeight = 21.sp,
-    ),
-    // Search input
-    bodyLarge = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(500),
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-    ),
+    titleMedium = style(16, 500, 21, -0.002),
+    titleSmall = style(15, 600, 20),
+    // Search input, settings rows
+    bodyLarge = style(17, 400, 22, -0.002),
     // Default copy
-    bodyMedium = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(400),
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-    ),
+    bodyMedium = style(15, 400, 21),
     // Secondary lines
-    bodySmall = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(400),
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-    ),
-    // Buttons, chips
-    labelLarge = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(600),
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-    ),
-    // Tab labels
-    labelMedium = TextStyle(
-        fontFamily = Figtree,
-        fontWeight = FontWeight(600),
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.01.em,
-    ),
+    bodySmall = style(13, 400, 17, 0.004),
+    // Buttons
+    labelLarge = style(15, 600, 20),
+    // Captions, tab labels
+    labelMedium = style(12, 500, 16, 0.01),
+    // Group headers (upper case), badges
+    labelSmall = style(11, 600, 14, 0.03),
 )
 
 val WordmarkStyle = TextStyle(

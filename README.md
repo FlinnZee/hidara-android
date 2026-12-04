@@ -31,6 +31,8 @@ Release builds are signed with the key named in `keystore.properties`, which is 
 hidara for Android is free software under the GNU General Public License v3.0 (see [LICENSE](LICENSE)).
 It uses [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0) and other open-source
 libraries, listed in the app under Settings › About › Open-source licenses.
+The look since 0.6 and the choice of lyric sources (BetterLyrics, LyricsPlus, Unison, KuGou, SimpMusic) follow
+[BitChord](https://github.com/kushagrasinghx/BitChord) (GPL-3.0).
 
 The name hidara, its logo and its icon belong to NiMAA. A fork needs its own name and icon.
 

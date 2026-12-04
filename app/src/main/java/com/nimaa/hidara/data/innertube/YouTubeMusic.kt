@@ -127,6 +127,41 @@ class YouTubeMusic(val api: InnerTube) {
         return shelves
     }
 
+    private fun category(node: JsonElement?): com.nimaa.hidara.data.model.Category? {
+        val b = node.at("musicNavigationButtonRenderer") ?: return null
+        val title = b.at("buttonText").text ?: return null
+        val endpoint = b.at("clickCommand", "browseEndpoint") ?: return null
+        val id = endpoint.at("browseId").str ?: return null
+        val color = b.at("solid", "leftStripeColor").str?.toLongOrNull()
+        return com.nimaa.hidara.data.model.Category(title, id, endpoint.at("params").str, color)
+    }
+
+    private fun sections(response: JsonElement?): List<JsonElement> =
+        response.at("contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content",
+            "sectionListRenderer", "contents").arr.orEmpty()
+
+    /** Explore: New releases, Charts and Moods as shortcuts, the moods themselves, then shelves. */
+    suspend fun explore(): com.nimaa.hidara.data.model.ExplorePage {
+        val all = sections(api.browse("FEmusic_explore"))
+        val shortcuts = all.firstOrNull { it.at("gridRenderer") != null }
+            .at("gridRenderer", "items").arr.orEmpty().mapNotNull { category(it) }
+        val moods = all.flatMap { s -> s.at("musicCarouselShelfRenderer", "contents").arr.orEmpty().mapNotNull { category(it) } }
+        return com.nimaa.hidara.data.model.ExplorePage(shortcuts, moods, all.mapNotNull { Parse.shelf(it) })
+    }
+
+    /** Every mood and genre, in YouTube Music's groups ("Moods & moments", "Genres"). */
+    suspend fun moodsAndGenres(): List<Pair<String, List<com.nimaa.hidara.data.model.Category>>> =
+        sections(api.browse("FEmusic_moods_and_genres")).mapNotNull { s ->
+            val grid = s.at("gridRenderer") ?: return@mapNotNull null
+            val title = grid.at("header", "gridHeaderRenderer", "title").text.orEmpty()
+            val tiles = grid.at("items").arr.orEmpty().mapNotNull { category(it) }
+            if (tiles.isEmpty()) null else title to tiles
+        }
+
+    /** The shelves on a category page: a mood, a genre, New releases, Charts. */
+    suspend fun categoryPage(browseId: String, params: String?): List<Shelf> =
+        sections(api.browse(browseId, params)).mapNotNull { Parse.shelf(it) }
+
     suspend fun album(browseId: String): AlbumPage {
         val response = api.browse(browseId)
         val header = response.find("musicResponsiveHeaderRenderer") ?: response.find("musicDetailHeaderRenderer")

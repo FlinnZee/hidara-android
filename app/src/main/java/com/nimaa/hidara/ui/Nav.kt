@@ -24,6 +24,11 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun effects() = controller.navigate("effects")
     fun signIn() = controller.navigate("signin")
     fun history() = controller.navigate("history")
+    fun wrapped() = controller.navigate("wrapped")
+    fun libraryShelf(name: String) = controller.navigate("library/$name")
+    fun category(browseId: String, params: String?, title: String) = controller.navigate(
+        "category/$browseId?params=${android.net.Uri.encode(params.orEmpty())}&title=${android.net.Uri.encode(title)}",
+    )
     fun openPlayer() = onOpenPlayer()
     fun back() = controller.popBackStack()
 }

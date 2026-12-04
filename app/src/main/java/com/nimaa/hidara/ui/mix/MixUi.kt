@@ -63,18 +63,22 @@ import com.nimaa.hidara.ui.components.PageGutter
 import com.nimaa.hidara.ui.components.SectionTitle
 import com.nimaa.hidara.ui.components.SongMenu
 import com.nimaa.hidara.ui.components.SongRow
-import com.nimaa.hidara.ui.pages.BackBar
 import com.nimaa.hidara.ui.pages.CollectionHeader
-import com.nimaa.hidara.ui.pages.HeaderIcon
 import com.nimaa.hidara.ui.pages.totalMinutes
 import com.nimaa.hidara.ui.theme.hidara
 import kotlinx.coroutines.launch
 
 /** Four covers in a grid with the mix's name over them. */
 @Composable
-fun MixCover(mix: Mix, modifier: Modifier = Modifier, big: Boolean = false) {
+fun MixCover(
+    mix: Mix,
+    modifier: Modifier = Modifier,
+    big: Boolean = false,
+    titled: Boolean = true,
+    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.medium,
+) {
     val covers = mix.songs.mapNotNull { it.thumbnail }.distinct()
-    Box(modifier.aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(hidara.bg2)) {
+    Box(modifier.aspectRatio(1f).clip(shape).background(hidara.bg2)) {
         if (covers.size >= 4) {
             Column(Modifier.fillMaxSize()) {
                 for (row in 0..1) {
@@ -86,6 +90,7 @@ fun MixCover(mix: Mix, modifier: Modifier = Modifier, big: Boolean = false) {
         } else {
             Cover(covers.firstOrNull(), Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape)
         }
+        if (!titled) return@Box
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(0.35f to Color.Transparent, 1f to hidara.bg0.copy(alpha = 0.92f)),
@@ -244,7 +249,7 @@ fun NewMixDialog(onDismiss: () -> Unit) {
 
 /** One mix: play it, shuffle it, keep it as a playlist, download it. */
 @Composable
-fun MixScreen(id: String, contentPadding: PaddingValues) {
+fun MixScreen(id: String) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
     val toast = LocalToast.current
@@ -254,61 +259,73 @@ fun MixScreen(id: String, contentPadding: PaddingValues) {
     val current by graph.player.current.collectAsState()
     val playing by graph.player.isPlaying.collectAsState()
     var menuFor by remember { mutableStateOf<Song?>(null) }
+    var menu by remember { mutableStateOf(false) }
     menuFor?.let { SongMenu(it, onDismiss = { menuFor = null }) }
     val saved = stringResource(R.string.saved_playlist)
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item {
-            BackBar {
-                if (mix?.kind == MixKind.Custom) {
-                    HeaderIcon(R.drawable.ph_trash, stringResource(R.string.mixes_delete), {
+    fun keep() {
+        val m = mix ?: return
+        scope.launch {
+            graph.library.createPlaylist(m.title, m.songs, thumbnail = m.songs.firstOrNull()?.thumbnail)
+            toast.showSnackbar(saved)
+        }
+    }
+    if (menu && mix != null) {
+        com.nimaa.hidara.ui.pages.CollectionMenu(
+            mix.title, mix.subtitle, mix.songs.firstOrNull()?.thumbnail, mix.songs, null, onDismiss = { menu = false },
+            more = buildList {
+                add(com.nimaa.hidara.ui.components.MenuAction(stringResource(R.string.save_playlist), R.drawable.ph_plus_circle) { keep(); menu = false })
+                if (mix.kind == MixKind.Custom) {
+                    add(com.nimaa.hidara.ui.components.MenuAction(stringResource(R.string.mixes_delete), R.drawable.ph_trash, destructive = true) {
+                        menu = false
                         scope.launch {
                             graph.mixes.delete(id)
                             nav.back()
                         }
                     })
                 }
+            },
+        )
+    }
+
+    com.nimaa.hidara.ui.components.DetailPage(
+        title = mix?.title.orEmpty(),
+        actions = { backdrop ->
+            if (mix != null) {
+                com.nimaa.hidara.ui.components.GlassButton(R.drawable.ph_plus, stringResource(R.string.save_playlist), { keep() }, backdrop = backdrop)
+                com.nimaa.hidara.ui.components.RowGap()
+                com.nimaa.hidara.ui.components.GlassButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more), { menu = true }, backdrop = backdrop)
             }
-        }
-        if (mix == null) return@LazyColumn
+        },
+    ) {
+        if (mix == null) return@DetailPage
         val songs = mix.songs
-        item {
+        item(key = "header") {
             CollectionHeader(
                 title = mix.title,
                 cover = null,
                 lines = listOf(
+                    stringResource(if (mix.kind == MixKind.Custom) R.string.mixes_yours else R.string.mixes_daily_note),
                     mix.subtitle,
-                    listOf(
-                        stringResource(if (mix.kind == MixKind.Custom) R.string.mixes_yours else R.string.mixes_daily_note),
-                        pluralStringResource(R.plurals.songs_count, songs.size, songs.size),
-                        stringResource(R.string.minutes_short, totalMinutes(songs.map { it.durationMs })),
-                    ).joinToString(" · "),
                 ),
                 onPlay = { graph.player.play(songs, source = mix.title) },
                 onShuffle = { graph.player.play(songs, source = mix.title, shuffle = true) },
-                art = { MixCover(mix, Modifier.size(220.dp), big = true) },
+                art = { MixCover(mix, Modifier.size(250.dp), big = true, shape = MaterialTheme.shapes.large) },
                 backdrop = songs.firstOrNull { it.thumbnail != null }?.thumbnail,
-            ) {
-                HeaderIcon(R.drawable.ph_plus, stringResource(R.string.save_playlist), {
-                    scope.launch {
-                        graph.library.createPlaylist(mix.title, songs, thumbnail = songs.firstOrNull()?.thumbnail)
-                        toast.showSnackbar(saved)
-                    }
-                })
-                val queued = stringResource(R.string.added_all_to_queue)
-                HeaderIcon(R.drawable.ph_list_plus, stringResource(R.string.add_all_to_queue), {
-                    graph.player.addToQueue(songs)
-                    graph.scope.launch { toast.showSnackbar(queued) }
-                })
-                HeaderIcon(R.drawable.ph_download_simple, stringResource(R.string.download_all), {
-                    graph.scope.launch { graph.downloads.add(songs) }
-                })
-            }
+            )
         }
         itemsIndexed(songs, key = { i, s -> "$i${s.id}" }) { i, song ->
             SongRow(
                 song, onClick = { graph.player.play(songs, i, mix.title) },
                 isCurrent = current?.id == song.id, isPlaying = playing, onMore = { menuFor = song },
+            )
+        }
+        item(key = "footer") {
+            com.nimaa.hidara.ui.pages.ListFooter(
+                listOf(
+                    pluralStringResource(R.plurals.songs_count, songs.size, songs.size),
+                    stringResource(R.string.minutes_short, totalMinutes(songs.map { it.durationMs })),
+                ).joinToString(", "),
             )
         }
     }

@@ -1,10 +1,9 @@
 package com.nimaa.hidara.ui.pages
 
-import androidx.compose.foundation.layout.PaddingValues
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,17 +23,63 @@ import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.ui.Load
 import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.components.DetailPage
 import com.nimaa.hidara.ui.components.ErrorState
+import com.nimaa.hidara.ui.components.GlassButton
+import com.nimaa.hidara.ui.components.IosMenu
+import com.nimaa.hidara.ui.components.LocalToast
+import com.nimaa.hidara.ui.components.MenuAction
+import com.nimaa.hidara.ui.components.MenuHeader
+import com.nimaa.hidara.ui.components.RowGap
 import com.nimaa.hidara.ui.components.ShelfRow
 import com.nimaa.hidara.ui.components.SkeletonRows
 import com.nimaa.hidara.ui.components.SongMenu
 import com.nimaa.hidara.ui.components.SongRow
+import com.nimaa.hidara.ui.components.StatusBarSpace
 import com.nimaa.hidara.ui.rememberLoad
 import com.nimaa.hidara.ui.theme.hidara
 import kotlinx.coroutines.launch
 
+/** Share a link to an album or playlist. */
+fun shareLink(context: Context, title: String, url: String) {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url"), null))
+}
+
+/**
+ * What can be done with a whole album or playlist: queue it, download it,
+ * share it, and whatever [more] adds.
+ */
 @Composable
-fun AlbumScreen(id: String, contentPadding: PaddingValues) {
+fun CollectionMenu(
+    title: String,
+    subtitle: String,
+    cover: String?,
+    songs: List<Song>,
+    link: String?,
+    onDismiss: () -> Unit,
+    more: List<MenuAction> = emptyList(),
+) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val toast = LocalToast.current
+    val queued = stringResource(R.string.added_all_to_queue)
+    val next = stringResource(R.string.playing_next)
+    val downloading = stringResource(R.string.download_started)
+    IosMenu(
+        onDismiss = onDismiss,
+        header = { MenuHeader(cover, title, subtitle) },
+        quick = buildList {
+            add(MenuAction(stringResource(R.string.play_next), R.drawable.ph_queue) { graph.player.playNext(songs); graph.scope.launch { toast.showSnackbar(next) }; onDismiss() })
+            add(MenuAction(stringResource(R.string.add_to_queue), R.drawable.ph_list_plus) { graph.player.addToQueue(songs); graph.scope.launch { toast.showSnackbar(queued) }; onDismiss() })
+            add(MenuAction(stringResource(R.string.download), R.drawable.ph_download_simple) { graph.scope.launch { graph.downloads.add(songs) }; graph.scope.launch { toast.showSnackbar(downloading) }; onDismiss() })
+            if (link != null) add(MenuAction(stringResource(R.string.share), R.drawable.ph_export) { shareLink(context, title, link); onDismiss() })
+        },
+        groups = listOf(more),
+    )
+}
+
+@Composable
+fun AlbumScreen(id: String) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -43,49 +88,61 @@ fun AlbumScreen(id: String, contentPadding: PaddingValues) {
     val current by graph.player.current.collectAsState()
     val playing by graph.player.isPlaying.collectAsState()
     var menuFor by remember { mutableStateOf<Song?>(null) }
+    var menu by remember { mutableStateOf(false) }
     menuFor?.let { SongMenu(it, onDismiss = { menuFor = null }) }
+    val ready = (page.state as? Load.Ready)?.value
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item { BackBar() }
+    if (menu && ready != null) {
+        CollectionMenu(
+            ready.album.title, ready.album.artistLine, ready.album.thumbnail, ready.songs,
+            "https://music.youtube.com/browse/$id", onDismiss = { menu = false },
+            more = listOf(
+                MenuAction(stringResource(if (saved) R.string.saved_album else R.string.save_album), if (saved) R.drawable.ph_check_circle_fill else R.drawable.ph_plus_circle) {
+                    scope.launch { graph.library.setAlbumSaved(ready.album, !saved) }
+                    menu = false
+                },
+            ),
+        )
+    }
+
+    DetailPage(
+        title = ready?.album?.title.orEmpty(),
+        actions = { backdrop ->
+            if (ready != null) {
+                GlassButton(
+                    if (saved) R.drawable.ph_check else R.drawable.ph_plus,
+                    stringResource(if (saved) R.string.saved_album else R.string.save_album),
+                    { scope.launch { graph.library.setAlbumSaved(ready.album, !saved) } },
+                    backdrop = backdrop, tint = if (saved) hidara.accent else androidx.compose.ui.graphics.Color.White,
+                )
+                RowGap()
+                GlassButton(R.drawable.ph_dots_three_fill, stringResource(R.string.more), { menu = true }, backdrop = backdrop)
+            }
+        },
+    ) {
         when (val state = page.state) {
-            is Load.Loading -> item { SkeletonRows(10) }
-            is Load.Failed -> item { ErrorState(state.message, page.retry) }
+            is Load.Loading -> item { StatusBarSpace(); Spacer(Modifier.height(64.dp)); SkeletonRows(10) }
+            is Load.Failed -> item { StatusBarSpace(); Spacer(Modifier.height(64.dp)); ErrorState(state.message, page.retry) }
             is Load.Ready -> {
                 val album = state.value
                 val songs = album.songs
                 val source = album.album.title
-                item {
+                item(key = "header") {
                     CollectionHeader(
                         title = album.album.title,
                         cover = album.album.thumbnail,
                         lines = listOfNotNull(
                             album.album.artistLine.ifBlank { null },
                             listOfNotNull(
+                                stringResource(if (album.album.isSingle) R.string.kind_single else R.string.kind_album),
                                 album.album.year,
-                                pluralStringResource(R.plurals.songs_count, songs.size, songs.size),
-                                stringResource(R.string.minutes_short, totalMinutes(songs.map { it.durationMs })),
                             ).joinToString(" · "),
                         ),
                         onPlay = { graph.player.play(songs, source = source) },
                         onShuffle = { graph.player.play(songs, source = source, shuffle = true) },
                         onSubtitle = album.album.artists.firstOrNull { it.id != null }?.let { a -> { nav.artist(a.id!!) } },
-                    ) {
-                        HeaderIcon(
-                            if (saved) R.drawable.ph_bookmark_simple_fill else R.drawable.ph_bookmark_simple,
-                            stringResource(if (saved) R.string.saved_album else R.string.save_album),
-                            { scope.launch { graph.library.setAlbumSaved(album.album, !saved) } },
-                            tint = if (saved) hidara.accent else hidara.fg1,
-                        )
-                        val queued = stringResource(R.string.added_all_to_queue)
-                        val toast = com.nimaa.hidara.ui.components.LocalToast.current
-                        HeaderIcon(R.drawable.ph_list_plus, stringResource(R.string.add_all_to_queue), {
-                            graph.player.addToQueue(songs)
-                            graph.scope.launch { toast.showSnackbar(queued) }
-                        })
-                        HeaderIcon(R.drawable.ph_download_simple, stringResource(R.string.download_all), {
-                            graph.scope.launch { graph.downloads.add(songs) }
-                        })
-                    }
+                        description = album.description,
+                    )
                 }
                 itemsIndexed(songs, key = { i, s -> "$i${s.id}" }) { i, song ->
                     SongRow(
@@ -93,12 +150,21 @@ fun AlbumScreen(id: String, contentPadding: PaddingValues) {
                         onClick = { graph.player.play(songs, i, source) },
                         isCurrent = current?.id == song.id,
                         isPlaying = playing,
+                        leading = "${i + 1}",
                         onMore = { menuFor = song },
                     )
                 }
+                item(key = "footer") {
+                    ListFooter(
+                        listOfNotNull(
+                            pluralStringResource(R.plurals.songs_count, songs.size, songs.size),
+                            stringResource(R.string.minutes_short, totalMinutes(songs.map { it.durationMs })),
+                        ).joinToString(", "),
+                    )
+                }
                 if (album.otherVersions.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(28.dp))
+                    item(key = "versions") {
+                        Spacer(Modifier.height(12.dp))
                         ShelfRow(Shelf(stringResource(R.string.other_versions), album.otherVersions), onItem = { nav.album(it.id) })
                     }
                 }

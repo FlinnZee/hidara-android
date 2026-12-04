@@ -58,13 +58,13 @@ class ShellScreenshotTest {
 
     @Test
     fun libraryAndSettings() {
-        compose.setContent { Frame { LibraryScreen(PaddingValues()) } }
+        compose.setContent { Frame { LibraryScreen() } }
         shot("4-library")
     }
 
     @Test
     fun settings() {
-        compose.setContent { Frame { SettingsScreen(PaddingValues()) } }
+        compose.setContent { Frame { SettingsScreen() } }
         shot("5-settings")
     }
 }

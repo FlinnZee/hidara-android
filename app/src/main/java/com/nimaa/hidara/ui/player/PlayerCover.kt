@@ -4,12 +4,8 @@ import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,13 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,32 +25,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nimaa.hidara.R
 import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.player.PlayerHub
 import com.nimaa.hidara.ui.components.Cover
-import com.nimaa.hidara.ui.theme.CoverColors
-import com.nimaa.hidara.ui.theme.hidara
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.delay
@@ -66,36 +58,42 @@ import kotlinx.coroutines.launch
 enum class PlayerStyle { Classic, Vinyl }
 
 /**
- * The cover in Now Playing. A soft glow in its own colours sits under it and
- * swells with each bass hit; while music plays the art drifts and zooms very
- * slowly; a new song crossfades in. Swipe sideways to skip, double-tap the left
- * or right half to go back or ahead ten seconds. In the Vinyl style it turns
- * as a record while playing.
+ * The cover in Now Playing. Full size while the music plays; paused, it sinks
+ * back a little on a spring, so the state is felt rather than read. It gives
+ * a touch on each bass hit (when that's on), crossfades into the next song,
+ * skips on a sideways swipe, and a double-tap on either half goes back or
+ * ahead ten seconds. In the Vinyl style it turns as a record.
+ *
+ * [size] is its side; [full] false is the small cover in the lyrics and queue
+ * header, which doesn't sink, pulse or take gestures.
  */
 @Composable
-fun PlayerCover(
+fun PlayerArt(
     song: Song,
-    colors: CoverColors,
     playing: Boolean,
     pulse: Boolean,
     style: PlayerStyle,
+    size: Dp,
+    full: Boolean,
     onSwipe: (Int) -> Unit,
     onSeekBy: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val beat by PlayerHub.pulse.collectAsState()
     val hit = remember { Animatable(0f) }
     LaunchedEffect(beat, pulse) {
-        if (!pulse || SystemClock.elapsedRealtime() - beat > 200) return@LaunchedEffect
+        if (!pulse || !full || SystemClock.elapsedRealtime() - beat > 200) return@LaunchedEffect
         hit.snapTo(1f)
         hit.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow))
     }
-    var drag by remember(song.id) { mutableStateOf(0f) }
+    val rest by animateFloatAsState(
+        if (playing || !full) 1f else 0.82f,
+        spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow),
+        label = "rest",
+    )
+    var drag by remember(song.id) { mutableFloatStateOf(0f) }
     val shown by animateFloatAsState(drag, spring(stiffness = Spring.StiffnessMediumLow), label = "drag")
     val density = LocalDensity.current
-    val wake by animateFloatAsState(if (playing) 1f else 0f, tween(900), label = "wake")
-    val drift = rememberInfiniteTransition(label = "drift")
-    val zoom by drift.animateFloat(1f, 1.06f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Reverse), label = "zoom")
-    val pan by drift.animateFloat(-1f, 1f, infiniteRepeatable(tween(19_000, easing = LinearEasing), RepeatMode.Reverse), label = "pan")
 
     // Double-tap feedback: "-10 s" or "+10 s" on the side that was tapped
     var seekHint by remember { mutableIntStateOf(0) }
@@ -106,94 +104,67 @@ fun PlayerCover(
         seekHint = 0
     }
 
-    BoxWithConstraints(
-        Modifier.padding(horizontal = 28.dp).fillMaxWidth().aspectRatio(1f),
-        contentAlignment = Alignment.Center,
-    ) {
-        // The glow: the cover's own colour, a little bigger on each hit. Drawn straight onto the
-        // page (no layer, which would clip it) and faded to nothing in its own colour, so no rim shows.
-        Canvas(Modifier.fillMaxSize()) {
-            val strength = (0.5f + 0.35f * wake + 0.15f * hit.value) * 0.8f
-            val radius = size.minDimension * (0.86f + 0.1f * hit.value)
-            val center = Offset(size.width / 2, size.height * 0.56f)
-            val stops = Array(13) { i ->
-                val t = i / 12f
-                val fall = (1f - t.pow(2.6f)).let { it * it }
-                t to lerp(colors.accent, colors.deep, (t * 1.1f).coerceAtMost(1f)).copy(alpha = strength * fall)
+    val round = style == PlayerStyle.Vinyl && full
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(playing, round) {
+        if (!playing || !round) return@LaunchedEffect
+        while (true) spin.animateTo(spin.value + 360f, tween(9_000, easing = LinearEasing))
+    }
+    val shape = if (round) CircleShape else RoundedCornerShape(if (full) 12.dp else 8.dp)
+
+    Box(
+        modifier
+            .size(size)
+            .graphicsLayer {
+                val s = rest * (1f + 0.025f * hit.value)
+                scaleX = s
+                scaleY = s
+                translationX = shown
+                rotationZ = if (round) spin.value % 360f else shown / 60f
+                alpha = 1f - (abs(shown) / 1200f).coerceAtMost(0.5f)
             }
-            drawCircle(Brush.radialGradient(*stops, center = center, radius = radius), radius = radius, center = center)
-        }
-
-        val round = style == PlayerStyle.Vinyl
-        val spin = remember { Animatable(0f) }
-        LaunchedEffect(playing, round) {
-            if (!playing || !round) return@LaunchedEffect
-            while (true) spin.animateTo(spin.value + 360f, tween(9_000, easing = LinearEasing))
-        }
-
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val give = 1f + 0.02f * hit.value
-                    scaleX = give
-                    scaleY = give
-                    translationX = shown
-                    rotationZ = if (round) spin.value % 360f else shown / 60f
-                    alpha = 1f - (abs(shown) / 1200f).coerceAtMost(0.5f)
-                }
-                .clip(if (round) CircleShape else MaterialTheme.shapes.large)
-                .background(hidara.bg2)
-                .pointerInput(song.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val limit = with(density) { 96.dp.toPx() }
-                            if (abs(drag) > limit) onSwipe(if (drag < 0) -1 else 1)
-                            drag = 0f
-                        },
-                        onDragCancel = { drag = 0f },
-                        onHorizontalDrag = { _, amount -> drag += amount },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { at ->
-                        val ahead = at.x > size.width / 2
-                        onSeekBy(if (ahead) 10_000 else -10_000)
-                        seekHint = if (ahead) 1 else -1
-                        seekKey++
-                    })
-                },
-        ) {
-            Crossfade(song.thumbnail, animationSpec = tween(450), label = "cover") { url ->
-                Cover(
-                    url,
-                    Modifier.fillMaxSize().graphicsLayer {
-                        // A slow drift while playing, still when paused
-                        val z = 1f + (zoom - 1f) * wake
-                        scaleX = z
-                        scaleY = z
-                        translationX = pan * 10.dp.toPx() * wake
+            .shadow(if (full) (30 * rest).dp else 6.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(shape)
+            .background(Color(0xFF2C2C2E))
+            .then(
+                if (!full) Modifier else Modifier
+                    .pointerInput(song.id) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                val limit = with(density) { 96.dp.toPx() }
+                                if (abs(drag) > limit) onSwipe(if (drag < 0) -1 else 1)
+                                drag = 0f
+                            },
+                            onDragCancel = { drag = 0f },
+                            onHorizontalDrag = { _, amount -> drag += amount },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { at ->
+                            val ahead = at.x > this.size.width / 2
+                            onSeekBy(if (ahead) 10_000 else -10_000)
+                            seekHint = if (ahead) 1 else -1
+                            seekKey++
+                        })
                     },
-                    shape = androidx.compose.ui.graphics.RectangleShape,
+            ),
+    ) {
+        Crossfade(song.thumbnail, animationSpec = tween(450), label = "cover") { url ->
+            Cover(url, Modifier.fillMaxSize(), shape = RectangleShape)
+        }
+        if (round) VinylGrooves()
+        if (seekHint != 0) {
+            Box(Modifier.fillMaxSize(), contentAlignment = if (seekHint < 0) Alignment.CenterStart else Alignment.CenterEnd) {
+                Text(
+                    if (seekHint < 0) "−10 s" else "+10 s",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
-            }
-            if (round) VinylGrooves()
-            if (seekHint != 0) {
-                Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = if (seekHint < 0) Alignment.CenterStart else Alignment.CenterEnd,
-                ) {
-                    Text(
-                        if (seekHint < 0) "−10 s" else "+10 s",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = hidara.fg0,
-                        modifier = Modifier
-                            .padding(24.dp)
-                            .clip(CircleShape)
-                            .background(hidara.bg0.copy(alpha = 0.6f))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
             }
         }
     }

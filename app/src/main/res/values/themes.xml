@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg0">#FF0D0C0B</color>
+    <color name="bg0">#FF000000</color>
 
     <!-- The app draws everything in Compose; this theme only sets the window. -->
     <style name="Theme.Hidara" parent="android:Theme.Material.NoActionBar">

@@ -5,44 +5,42 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * hidara's palette on Android: Ember. Warm near-black surfaces that step up
- * in lightness with no outlines, a warm white for text and the primary pill,
- * and an ember orange with an amber partner for what's alive: the playing
- * song, counts, charts, the dock's selection.
+ * hidara's palette since 0.6: the dark of a music app that gets out of the
+ * way. A true black page, grey surfaces that step up for grouped rows, sheets
+ * and fills, white type with translucent greys under it, and Ember orange as
+ * the one tint: links, the play buttons on a page, switches, the playing song.
  */
 @Immutable
 data class HidaraColors(
-    /** App base. */
-    val bg0: Color = Color(0xFF0D0C0B),
-    /** One step up: cards, the tab bar's pressed state. */
-    val bg1: Color = Color(0xFF171513),
-    /** Inputs, unselected chips, skeletons. */
-    val bg2: Color = Color(0xFF221F1C),
-    /** Tracks, dividers that need to be seen. */
-    val bg3: Color = Color(0xFF322E2A),
-    /** Primary text and the primary pill. */
-    val fg0: Color = Color(0xFFF6F2EC),
-    /** Secondary text. */
-    val fg1: Color = Color(0xFFC6BFB6),
-    /** Tertiary text, inactive tabs. */
-    val fg2: Color = Color(0xFF8F877D),
-    /** Data: counts, charts, the playing state. Replaced by the cover's palette while a song plays. */
+    /** The page. */
+    val bg0: Color = Color(0xFF000000),
+    /** Grouped rows, sheets, cards. */
+    val bg1: Color = Color(0xFF1C1C1E),
+    /** Fills: buttons, inputs, skeletons, rows inside a sheet. */
+    val bg2: Color = Color(0xFF2C2C2E),
+    /** Raised fills and the tracks of sliders. */
+    val bg3: Color = Color(0xFF3A3A3C),
+    /** Titles. */
+    val fg0: Color = Color(0xFFFFFFFF),
+    /** Secondary text: translucent, so it takes on the colour of whatever it sits on. */
+    val fg1: Color = Color(0x99EBEBF5),
+    /** Metadata: years, counts, durations. */
+    val fg2: Color = Color(0xFF8E8E93),
+    /** The tint: links, page play buttons, switches, the playing song. Replaced by the cover's colour in Now Playing. */
     val accent: Color = Color(0xFFFF7A45),
     val accent2: Color = Color(0xFFFFB547),
-    /** Errors and destructive actions. */
-    val danger: Color = Color(0xFFFF5C6C),
+    /** Destructive actions. */
+    val danger: Color = Color(0xFFFF453A),
 ) {
-    /** Hairline between regions: fg0 at 9% over the base. */
-    val line: Color get() = fg0.copy(alpha = 0.09f)
+    /** Hairline between rows. */
+    val line: Color get() = Color(0xFF38383A)
+
+    /** Tertiary text and placeholder glyphs. */
+    val fg3: Color get() = Color(0x4DEBEBF5)
 
     companion object {
-        /** The OLED option: true black, the surface steps kept just above it. */
-        val PureBlack = HidaraColors(
-            bg0 = Color(0xFF000000),
-            bg1 = Color(0xFF100E0D),
-            bg2 = Color(0xFF1B1816),
-            bg3 = Color(0xFF2A2622),
-        )
+        /** Kept for the old setting; the page is already true black. */
+        val PureBlack = HidaraColors()
     }
 }
 

@@ -1,13 +1,5 @@
 package com.nimaa.hidara.ui.components
 
-import kotlinx.coroutines.launch
-import com.nimaa.hidara.graph
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,17 +26,23 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,12 +56,14 @@ import com.nimaa.hidara.data.model.MusicItem
 import com.nimaa.hidara.data.model.PlaylistItem
 import com.nimaa.hidara.data.model.Shelf
 import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.graph
 import com.nimaa.hidara.ui.theme.hidara
+import kotlinx.coroutines.launch
 
-/** Artwork on the second surface step, so an unloaded cover still holds its place. */
+/** Artwork on the fill colour, so an unloaded cover still holds its place. */
 @Composable
 fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.small) {
-    Box(modifier.clip(shape).background(hidara.bg2)) {
+    Box(modifier.clip(shape).background(hidara.bg2), contentAlignment = Alignment.Center) {
         if (url != null) {
             AsyncImage(
                 model = url,
@@ -71,13 +71,15 @@ fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTh
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        } else {
+            Icon(painterResource(R.drawable.ph_music_note_fill), null, tint = hidara.fg3, modifier = Modifier.fillMaxSize(0.38f))
         }
     }
 }
 
-/** Three bars that move while this song plays: the one place the accent marks state in a list. */
+/** Three bars that move while this song plays: the one place the tint marks state in a list. */
 @Composable
-fun PlayingBars(playing: Boolean, modifier: Modifier = Modifier) {
+fun PlayingBars(playing: Boolean, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = hidara.accent) {
     val transition = rememberInfiniteTransition(label = "bars")
     val heights = (0..2).map { i ->
         transition.animateFloat(
@@ -94,12 +96,17 @@ fun PlayingBars(playing: Boolean, modifier: Modifier = Modifier) {
                 Modifier
                     .width(4.dp)
                     .fillMaxHeight(if (playing) value else 0.35f)
-                    .background(hidara.accent, RoundedCornerShape(1.dp)),
+                    .background(color, RoundedCornerShape(1.dp)),
             )
         }
     }
 }
 
+/**
+ * A song in a list: art, title, who, and "…" for its menu (a long press does
+ * the same). Swipe right to add it to the queue. [leading] replaces the art
+ * with a track number, as on an album.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(
@@ -112,10 +119,11 @@ fun SongRow(
     onMore: (() -> Unit)? = null,
     /** Swipe right to add the song to the queue (off where a swipe means something else). */
     swipeToQueue: Boolean = true,
+    divider: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     if (!swipeToQueue) {
-        SongRowContent(song, onClick, modifier, isCurrent, isPlaying, leading, onMore, trailing)
+        SongRowContent(song, onClick, modifier, isCurrent, isPlaying, leading, onMore, divider, trailing)
         return
     }
     val graph = LocalContext.current.graph
@@ -141,7 +149,7 @@ fun SongRow(
         backgroundContent = {
             val reach = (swipe.progress * 3f).coerceIn(0f, 1f)
             Box(
-                Modifier.fillMaxSize().background(hidara.accent.copy(alpha = 0.12f + 0.2f * reach)).padding(horizontal = PageGutter),
+                Modifier.fillMaxSize().background(hidara.accent.copy(alpha = 0.55f + 0.45f * reach)).padding(horizontal = PageGutter),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,10 +160,11 @@ fun SongRow(
             }
         },
     ) {
-        SongRowContent(song, onClick, modifier.background(hidara.bg0), isCurrent, isPlaying, leading, onMore, trailing)
+        SongRowContent(song, onClick, modifier.background(hidara.bg0), isCurrent, isPlaying, leading, onMore, divider, trailing)
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRowContent(
     song: Song,
@@ -165,83 +174,95 @@ private fun SongRowContent(
     isPlaying: Boolean,
     leading: String?,
     onMore: (() -> Unit)?,
+    divider: Boolean,
     trailing: (@Composable () -> Unit)?,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
-            .padding(horizontal = PageGutter, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) {
-            Text(
-                leading, style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
-                modifier = Modifier.width(28.dp),
-            )
-        } else {
-            Box(contentAlignment = Alignment.Center) {
-                Cover(song.thumbnail, Modifier.size(48.dp))
-                if (isCurrent) {
-                    Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(hidara.bg0.copy(alpha = 0.55f)))
-                    PlayingBars(isPlaying)
+    Box(modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onMore)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = PageGutter, end = 6.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+                    if (isCurrent) PlayingBars(isPlaying)
+                    else Text(leading, style = MaterialTheme.typography.bodyLarge, color = hidara.fg2)
                 }
-            }
-            Spacer(Modifier.width(14.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                song.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) hidara.accent else hidara.fg0,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val sub = listOfNotNull(
-                if (song.isVideo) stringResource(R.string.kind_video) else null,
-                song.artistLine.ifEmpty { null },
-            ).joinToString(" · ")
-            if (sub.isNotEmpty() || song.explicit) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (song.explicit) {
-                        Text(
-                            "E",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = hidara.bg0,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(hidara.fg2)
-                                .padding(horizontal = 4.dp),
-                        )
+                Spacer(Modifier.width(6.dp))
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    Cover(song.thumbnail, Modifier.size(48.dp))
+                    if (isCurrent) {
+                        Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(hidara.bg0.copy(alpha = 0.5f)))
+                        PlayingBars(isPlaying, color = hidara.fg0)
                     }
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(14.dp))
+            }
+            Column(Modifier.weight(1f).padding(vertical = if (leading != null) 6.dp else 0.dp)) {
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isCurrent) hidara.accent else hidara.fg0,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = listOfNotNull(
+                    if (song.isVideo) stringResource(R.string.kind_video) else null,
+                    song.artistLine.ifEmpty { null },
+                ).joinToString(" · ")
+                if (sub.isNotEmpty() || song.explicit) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (song.explicit) ExplicitBadge(Modifier.padding(end = 5.dp))
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            trailing?.invoke()
+            if (onMore != null) {
+                Box(Modifier.size(40.dp).bounceClick(onClick = onMore), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ph_dots_three_fill), stringResource(R.string.more), tint = hidara.fg0, modifier = Modifier.size(20.dp))
                 }
             }
         }
-        trailing?.invoke()
-        if (onMore != null) {
-            IconButton(onClick = onMore) {
-                Icon(painterResource(R.drawable.ph_dots_three_vertical), stringResource(R.string.more), tint = hidara.fg2)
-            }
+        if (divider) {
+            HorizontalDivider(
+                Modifier.align(Alignment.BottomStart).padding(start = if (leading != null) PageGutter + 36.dp else PageGutter + 62.dp),
+                thickness = 0.5.dp,
+                color = hidara.line,
+            )
         }
     }
 }
 
-/** A square (or round, for artists) card in a carousel. */
+/** The small grey "E" for explicit songs. */
 @Composable
-fun ItemCard(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 148.dp) {
+fun ExplicitBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(hidara.fg2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("E", style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.85f), color = hidara.bg0)
+    }
+}
+
+/** A square (or round, for artists) card in a shelf: art, then a line or two under it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ItemCard(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 158.dp, onLongClick: (() -> Unit)? = null) {
     val round = item is ArtistItem
-    Column(modifier.width(width).clip(MaterialTheme.shapes.small).combinedClickable(onClick = onClick)) {
+    Column(
+        modifier.width(width).bounceClick(scale = 0.97f, onClick = onClick),
+        horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         Cover(
             item.thumbnail,
             Modifier.fillMaxWidth().aspectRatio(1f),
             shape = if (round) CircleShape else MaterialTheme.shapes.medium,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
-            item.title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            item.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500)),
+            color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         val sub = when (item) {
             is Song -> item.artistLine
@@ -255,15 +276,15 @@ fun ItemCard(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** A titled carousel. */
+/** A titled shelf of cards that scrolls sideways. */
 @Composable
-fun ShelfRow(shelf: Shelf, onItem: (MusicItem) -> Unit, modifier: Modifier = Modifier) {
+fun ShelfRow(shelf: Shelf, onItem: (MusicItem) -> Unit, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth()) {
-        SectionTitle(shelf.title, Modifier.padding(horizontal = PageGutter))
-        Spacer(Modifier.height(12.dp))
+        SectionHeader(shelf.title, subtitle = shelf.subtitle, onMore = onMore)
+        Spacer(Modifier.height(10.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = PageGutter),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(shelf.items, key = { it.id + it.title }) { item -> ItemCard(item, onClick = { onItem(item) }) }
         }
@@ -272,7 +293,7 @@ fun ShelfRow(shelf: Shelf, onItem: (MusicItem) -> Unit, modifier: Modifier = Mod
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, color = hidara.fg0, modifier = modifier)
+    Text(text, style = MaterialTheme.typography.headlineMedium, color = hidara.fg0, modifier = modifier)
 }
 
 /** Grey rows standing in for songs while they load, the same height as the real ones. */
@@ -280,15 +301,27 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun SkeletonRows(count: Int = 6) {
     Column {
         repeat(count) {
-            Row(Modifier.padding(horizontal = PageGutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(hidara.bg2))
+            Row(Modifier.padding(horizontal = PageGutter, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(hidara.bg1))
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Box(Modifier.width(160.dp).height(12.dp).clip(CircleShape).background(hidara.bg2))
+                    Box(Modifier.width(160.dp).height(12.dp).clip(CircleShape).background(hidara.bg1))
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.width(96.dp).height(10.dp).clip(CircleShape).background(hidara.bg1))
                 }
             }
+        }
+    }
+}
+
+/** Grey squares standing in for a shelf. */
+@Composable
+fun SkeletonShelf() {
+    Column {
+        Box(Modifier.padding(horizontal = PageGutter).width(160.dp).height(18.dp).clip(CircleShape).background(hidara.bg1))
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.padding(horizontal = PageGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(3) { Box(Modifier.size(158.dp).clip(MaterialTheme.shapes.medium).background(hidara.bg1)) }
         }
     }
 }
