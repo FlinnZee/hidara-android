@@ -251,7 +251,7 @@ fun ExplicitBadge(modifier: Modifier = Modifier) {
 fun ItemCard(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 158.dp, onLongClick: (() -> Unit)? = null) {
     val round = item is ArtistItem
     Column(
-        modifier.width(width).bounceClick(scale = 0.97f, onClick = onClick),
+        modifier.width(width).bounceClick(scale = 0.97f, onLongClick = onLongClick, onClick = onClick),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Cover(
@@ -278,7 +278,14 @@ fun ItemCard(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier
 
 /** A titled shelf of cards that scrolls sideways. */
 @Composable
-fun ShelfRow(shelf: Shelf, onItem: (MusicItem) -> Unit, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
+fun ShelfRow(
+    shelf: Shelf,
+    onItem: (MusicItem) -> Unit,
+    modifier: Modifier = Modifier,
+    onMore: (() -> Unit)? = null,
+    /** A held card: its menu, where it has one. */
+    onHold: ((MusicItem) -> (() -> Unit)?)? = null,
+) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader(shelf.title, subtitle = shelf.subtitle, onMore = onMore)
         Spacer(Modifier.height(10.dp))
@@ -286,7 +293,7 @@ fun ShelfRow(shelf: Shelf, onItem: (MusicItem) -> Unit, modifier: Modifier = Mod
             contentPadding = PaddingValues(horizontal = PageGutter),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(shelf.items, key = { it.id + it.title }) { item -> ItemCard(item, onClick = { onItem(item) }) }
+            items(shelf.items, key = { it.id + it.title }) { item -> ItemCard(item, onClick = { onItem(item) }, onLongClick = onHold?.invoke(item)) }
         }
     }
 }

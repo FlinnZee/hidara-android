@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,9 +129,15 @@ fun AlbumScreen(id: String) {
                 val songs = album.songs
                 val source = album.album.title
                 item(key = "header") {
+                    val prefs by graph.settings.prefs.collectAsState()
+                    var motion by remember(album.album.id) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(album.album.id, prefs.motionCovers) {
+                        motion = if (prefs.motionCovers) graph.motion.forAlbum(album.album.title, album.album.artists.firstOrNull()?.name)?.square else null
+                    }
                     CollectionHeader(
                         title = album.album.title,
                         cover = album.album.thumbnail,
+                        motion = motion,
                         lines = listOfNotNull(
                             album.album.artistLine.ifBlank { null },
                             listOfNotNull(

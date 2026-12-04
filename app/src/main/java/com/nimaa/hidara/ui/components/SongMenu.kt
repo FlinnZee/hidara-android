@@ -5,6 +5,13 @@ import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -99,9 +106,10 @@ data class MenuAction(val label: String, val icon: Int, val destructive: Boolean
 
 /**
  * A menu as iOS draws one over a held item: everything behind blurs and dims,
- * the item itself is shown on its own card, a row of big quick actions under
- * it, then the list of everything else on frosted grey, label left and
- * glyph right. It springs up from a touch smaller; a tap outside closes it.
+ * the item itself lifts out on its own card (springing up a touch past its
+ * size, its shadow deepening as it rises), a row of big quick actions follows
+ * it a beat later, then the list of everything else on frosted grey, label
+ * left and glyph right. A tap outside, or back, sinks it all away again.
  */
 @Composable
 fun IosMenu(
@@ -111,7 +119,19 @@ fun IosMenu(
     groups: List<List<MenuAction>> = emptyList(),
     extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val scope = rememberCoroutineScope()
+    // One rise per part, started a beat apart: the item, its quick actions, the rest
+    val parts = remember { List(3) { Animatable(0f) } }
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            parts.map { part -> launch { part.animateTo(0f, tween(170, easing = FastOutLinearInEasing)) } }.joinAll()
+            onDismiss()
+        }
+    }
+    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.let { w ->
@@ -123,15 +143,34 @@ fun IosMenu(
             }
         }
         val haptics = LocalHapticFeedback.current
-        val rise = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            rise.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+            parts.forEachIndexed { i, part ->
+                launch {
+                    delay(i * 45L)
+                    part.animateTo(1f, spring(dampingRatio = if (i == 0) 0.62f else 0.8f, stiffness = Spring.StiffnessMediumLow))
+                }
+            }
+        }
+        val density = LocalDensity.current
+        fun Modifier.rising(part: Int, lift: Boolean = false) = graphicsLayer {
+            val p = parts[part].value
+            alpha = p.coerceIn(0f, 1f)
+            translationY = (1f - p) * with(density) { 28.dp.toPx() }
+            val s = (if (lift) 0.9f else 0.96f) + (if (lift) 0.1f else 0.04f) * p
+            scaleX = s
+            scaleY = s
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            if (lift) {
+                shadowElevation = with(density) { (22.dp * p.coerceIn(0f, 1f)).toPx() }
+                shape = RoundedCornerShape(20.dp)
+                clip = true
+            }
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = ::leave)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -141,27 +180,20 @@ fun IosMenu(
                 Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        val s = 0.88f + 0.12f * rise.value
-                        scaleX = s
-                        scaleY = s
-                        alpha = rise.value.coerceIn(0f, 1f)
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                    }
                     .verticalScroll(rememberScrollState())
                     .clickable(remember { MutableInteractionSource() }, null) {},
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 header?.let {
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MenuFill)) { it() }
+                    Box(Modifier.fillMaxWidth().rising(0, lift = true).background(MenuFill)) { it() }
                 }
                 if (quick.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.rising(1), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         quick.forEach { action -> QuickAction(action, Modifier.weight(1f)) }
                     }
                 }
                 if (groups.any { it.isNotEmpty() } || extra != null) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MenuFill)) {
+                    Column(Modifier.fillMaxWidth().rising(2).clip(RoundedCornerShape(16.dp)).background(MenuFill)) {
                         val visible = groups.filter { it.isNotEmpty() }
                         visible.forEachIndexed { g, group ->
                             group.forEachIndexed { i, action ->
@@ -216,15 +248,24 @@ fun MenuRow(icon: Int, label: String, destructive: Boolean = false, divider: Boo
     }
 }
 
-/** The held item at the top of a menu: art, title, who. */
+/** The held item at the top of a menu, lifted out: its art large, the title and who under it. */
 @Composable
-fun MenuHeader(cover: String?, title: String, subtitle: String) {
-    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(cover, Modifier.size(56.dp), shape = MaterialTheme.shapes.small)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun MenuHeader(cover: String?, title: String, subtitle: String, round: Boolean = false, motion: String? = null) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp, start = 16.dp, end = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val shape = if (round) CircleShape else RoundedCornerShape(12.dp)
+        Box(Modifier.size(164.dp).shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)) {
+            Cover(cover, Modifier.fillMaxSize(), shape = shape)
+            if (motion != null) {
+                Box(Modifier.fillMaxSize().clip(shape)) { com.nimaa.hidara.ui.player.MotionVideo(motion, playing = true, maxPixels = 540) }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (subtitle.isNotBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }
@@ -240,6 +281,10 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
     val download by graph.downloads.observe(song.id).collectAsState(null)
     var picking by remember { mutableStateOf(false) }
     val isLiked = song.id in liked
+    // The album's moving cover on the lifted card, when it has one (usually already looked up)
+    val prefs by graph.settings.prefs.collectAsState()
+    var motion by remember(song.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.id, prefs.motionCovers) { if (prefs.motionCovers) motion = graph.motion.forSong(song)?.square }
 
     fun close() = onDismiss()
     // Work started from the menu outlives it: the menu's own scope ends the moment it closes
@@ -289,7 +334,7 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
     }
     IosMenu(
         onDismiss = onDismiss,
-        header = { MenuHeader(song.thumbnail, song.title, song.artistLine) },
+        header = { MenuHeader(song.thumbnail, song.title, song.artistLine, motion = motion) },
         quick = quick,
         groups = listOf(queue, go),
         extra = extra?.let { e -> { e { close() } } },

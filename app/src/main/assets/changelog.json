@@ -1,5 +1,36 @@
 [
   {
+    "version": "0.8.0",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Moving covers",
+        "text": "Albums that have a moving cover now play it: in Now Playing, on the album's page, on the card when you hold a song, and on the Top Picks posters on Home. They loop silently, play with the music, and pause when the app is in the background. Turn them off in Settings › Lyrics and look › Moving covers."
+      },
+      {
+        "kind": "new",
+        "title": "Top Picks as posters",
+        "text": "Your mixes on Home are tall posters you page through. A swipe always comes to rest on a card, the art drifts a little against your swipe, and the card in front plays its album's moving cover when it has one."
+      },
+      {
+        "kind": "better",
+        "title": "Hold to lift",
+        "text": "Hold a song, on Home too now, and it lifts out on its own card with its cover large, the actions following a beat behind. Tap outside or go back and it sinks away again."
+      },
+      {
+        "kind": "better",
+        "title": "Smoother pages",
+        "text": "Pages push in from the right over the one before, which slides back and dims, and the back swipe follows your finger. Home's shelves fade into place as they load instead of jumping, and the mood tiles in Explore draw their shapes in as they appear."
+      },
+      {
+        "kind": "fixed",
+        "title": "A steadier player",
+        "text": "The song title in Now Playing no longer bobs up and down when the lyric line under it changes length."
+      }
+    ]
+  },
+  {
     "version": "0.7.0",
     "date": "2026-12-05",
     "items": [

@@ -1,6 +1,19 @@
 package com.nimaa.hidara.ui.home
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalDensity
+import com.nimaa.hidara.ui.player.LocalPlayerSheet
+import com.nimaa.hidara.ui.player.MotionVideo
+import kotlin.math.abs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -135,22 +148,26 @@ fun HomeScreen(onSearch: () -> Unit) {
         // Always there, even before any mix is built: "Make a mix" is the first card then
         run {
             item(key = "picks") {
-                SectionHeader(stringResource(R.string.home_top_picks), Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(12.dp))
-                TopPicks(mixes, onMix = { nav.mix(it.id) }, onNew = { asking = true })
-                Spacer(Modifier.height(30.dp))
+                Column(Modifier.animateItem()) {
+                    SectionHeader(stringResource(R.string.home_top_picks), Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    TopPicks(mixes, onMix = { nav.mix(it.id) }, onNew = { asking = true })
+                    Spacer(Modifier.height(30.dp))
+                }
             }
         }
         if (recent.isNotEmpty()) {
             item(key = "recent") {
+                Column(Modifier.animateItem()) {
                 SectionHeader(stringResource(R.string.home_recently_played), onMore = { nav.history() })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = PageGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recent, key = { it.id }) { song ->
-                        ItemCard(song, onClick = { graph.player.play(recent, recent.indexOf(song)) }, width = 140.dp)
+                        ItemCard(song, onClick = { graph.player.play(recent, recent.indexOf(song)) }, width = 140.dp, onLongClick = { menuFor = song })
                     }
                 }
                 Spacer(Modifier.height(30.dp))
+                }
             }
         }
         when (val state = home.state) {
@@ -171,12 +188,14 @@ fun HomeScreen(onSearch: () -> Unit) {
                     }
                 }
                 items(shelves, key = { it.title }) { shelf ->
-                    if (shelf.items.count { it is Song } * 2 > shelf.items.size && shelf.items.size >= 8) {
-                        QuickPicks(shelf, onPlay = { song -> graph.player.play(listOf(song)) }, onMore = { menuFor = it })
-                    } else {
-                        ShelfRow(shelf, onItem = { openItem(it, nav, graph.player) })
+                    Column(Modifier.animateItem()) {
+                        if (shelf.items.count { it is Song } * 2 > shelf.items.size && shelf.items.size >= 8) {
+                            QuickPicks(shelf, onPlay = { song -> graph.player.play(listOf(song)) }, onMore = { menuFor = it })
+                        } else {
+                            ShelfRow(shelf, onItem = { openItem(it, nav, graph.player) }, onHold = { item -> (item as? Song)?.let { song -> { menuFor = song } } })
+                        }
+                        Spacer(Modifier.height(30.dp))
                     }
-                    Spacer(Modifier.height(30.dp))
                 }
             }
         }
@@ -199,9 +218,11 @@ private fun greeting(name: String?): String {
 }
 
 /**
- * The mixes as tall cards: the cover whole at the top, and under it the
- * cover's lower edge running on out of focus behind the caption. The next
- * card peeks in at the edge so the row reads as one to swipe.
+ * The mixes as tall posters that page sideways: a fling always comes to rest
+ * with a card at the start, the art inside each card drifts a little against
+ * the swipe, and the card at rest plays its moving cover when the album has
+ * one (one clip at a time, never behind the player). The next card peeks in at
+ * the edge so the row reads as one to swipe.
  */
 @Composable
 private fun TopPicks(mixes: List<Mix>, onMix: (Mix) -> Unit, onNew: () -> Unit) {
@@ -209,61 +230,115 @@ private fun TopPicks(mixes: List<Mix>, onMix: (Mix) -> Unit, onNew: () -> Unit) 
         NewMixBanner(onNew)
         return
     }
+    val sheet = LocalPlayerSheet.current
     val row = rememberLazyListState()
     // A new mix lands at the front; without this the row would stay on whatever was first before
     LaunchedEffect(mixes.size) { row.scrollToItem(0) }
+    val fling = rememberSnapFlingBehavior(row, SnapPosition.Start)
+    // The card nearest the start, once the row has come to rest
+    val atRest by remember {
+        derivedStateOf {
+            if (row.isScrollInProgress) -1
+            else row.layoutInfo.visibleItemsInfo.minByOrNull { abs(it.offset) }?.index ?: 0
+        }
+    }
+    val playerClosed by remember { derivedStateOf { (sheet?.offset ?: 1f) > 0.99f } }
     BoxWithConstraints {
         val width = (maxWidth - PageGutter * 2) * 0.74f
+        val step = with(LocalDensity.current) { (width + 12.dp).toPx() }
+        // How far card [index] is from the start, in cards (0 at rest there, negative once past)
+        val distance = { index: Int ->
+            val offset = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset
+            if (offset == null) 1f else (offset / step).coerceIn(-1.5f, 1.5f)
+        }
         LazyRow(
             state = row,
+            flingBehavior = fling,
             contentPadding = PaddingValues(horizontal = PageGutter),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(mixes, key = { it.id }) { mix -> PickCard(mix, Modifier.width(width)) { onMix(mix) } }
+            itemsIndexed(mixes, key = { _, mix -> mix.id }) { index, mix ->
+                PickCard(
+                    mix,
+                    Modifier.width(width),
+                    active = index == atRest && playerClosed,
+                    distance = { distance(index) },
+                ) { onMix(mix) }
+            }
             item(key = "new") { NewPickCard(Modifier.width(width * 0.5f).height(width / 0.75f), onNew) }
         }
     }
 }
 
 @Composable
-private fun PickCard(mix: Mix, modifier: Modifier, onClick: () -> Unit) {
+private fun PickCard(mix: Mix, modifier: Modifier, active: Boolean, distance: () -> Float, onClick: () -> Unit) {
+    val graph = LocalContext.current.graph
+    val prefs by graph.settings.prefs.collectAsState()
     val cover = mix.songs.firstNotNullOfOrNull { it.thumbnail }
     val colors = rememberCoverColors(cover)
+    // Asked for once the card first comes to rest, then kept
+    var clip by remember(mix.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mix.id, active, prefs.motionCovers) {
+        if (active && prefs.motionCovers && clip == null) clip = motionFor(mix, graph.motion)
+    }
     Box(
         modifier
             .aspectRatio(0.75f)
+            .graphicsLayer {
+                // Cards off to the side sit a touch smaller, so the one at rest reads as the one in hand
+                val s = 1f - 0.04f * abs(distance()).coerceAtMost(1f)
+                scaleX = s
+                scaleY = s
+            }
             .bounceClick(scale = 0.97f, onClick = onClick)
             .clip(MaterialTheme.shapes.large)
             .background(colors.deep),
     ) {
-        // The caption's ground: the cover, stretched and out of focus
-        if (Build.VERSION.SDK_INT >= 31 && cover != null) {
-            AsyncImage(
-                cover, null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = 1.4f; translationY = size.height * 0.22f }
-                    .blur(40.dp, BlurredEdgeTreatment.Rectangle),
-            )
-            Box(Modifier.fillMaxSize().background(colors.deep.copy(alpha = 0.35f)))
-        }
-        Column(Modifier.fillMaxSize()) {
+        // The art, a little larger than the card so it can drift against the swipe
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1.1f
+                scaleY = 1.1f
+                translationX = distance() * size.width * 0.09f
+            },
+        ) {
+            // The caption's ground: the cover, stretched and out of focus
+            if (Build.VERSION.SDK_INT >= 31 && cover != null) {
+                AsyncImage(
+                    cover, null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = 1.4f; translationY = size.height * 0.22f }
+                        .blur(40.dp, BlurredEdgeTreatment.Rectangle),
+                )
+                Box(Modifier.fillMaxSize().background(colors.deep.copy(alpha = 0.35f)))
+            }
             MixCover(mix, Modifier.fillMaxWidth(), titled = false, shape = RectangleShape)
-            Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.25f)))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Column {
-                    Text(
-                        stringResource(if (mix.kind == com.nimaa.hidara.data.mix.MixKind.Daily) R.string.home_pick_daily else R.string.home_pick_mix).uppercase(),
-                        style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f),
-                    )
-                    Text(mix.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(mix.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+            AnimatedVisibility(active && clip != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(450))) {
+                clip?.let { MotionVideo(it, playing = active, maxPixels = 720) }
             }
         }
+        // Under the caption, enough shade for the words to hold on any picture
+        Box(
+            Modifier.fillMaxWidth().fillMaxHeight(0.45f).align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                stringResource(if (mix.kind == com.nimaa.hidara.data.mix.MixKind.Daily) R.string.home_pick_daily else R.string.home_pick_mix).uppercase(),
+                style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f),
+            )
+            Text(mix.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(mix.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
+}
+
+/** A moving cover for a mix: the first of its opening songs whose album has one, the tall cut if there is one. */
+private suspend fun motionFor(mix: Mix, motion: com.nimaa.hidara.data.motion.MotionCovers): String? {
+    for (song in mix.songs.distinctBy { it.album?.id ?: it.id }.take(3)) {
+        val clip = motion.forSong(song) ?: continue
+        return clip.tall ?: clip.square
+    }
+    return null
 }
 
 @Composable

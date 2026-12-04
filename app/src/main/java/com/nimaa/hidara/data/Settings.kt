@@ -71,6 +71,8 @@ data class Prefs(
     val playerStyle: String = "Classic",
     /** Skip the silent parts of songs (long gaps, quiet intros). */
     val skipSilence: Boolean = false,
+    /** Play an album's moving cover in Now Playing when it has one. */
+    val motionCovers: Boolean = true,
 )
 
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -98,6 +100,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val autoUpdate = booleanPreferencesKey("auto_update")
         val playerStyle = stringPreferencesKey("player_style")
         val skipSilence = booleanPreferencesKey("skip_silence")
+        val motionCovers = booleanPreferencesKey("motion_covers")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, fallback: E): E =
@@ -129,6 +132,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             autoUpdate = p[K.autoUpdate] ?: d.autoUpdate,
             playerStyle = p[K.playerStyle] ?: d.playerStyle,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
+            motionCovers = p[K.motionCovers] ?: d.motionCovers,
         )
     }
 
@@ -171,6 +175,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.autoUpdate] = next.autoUpdate
                 p[K.playerStyle] = next.playerStyle
                 p[K.skipSilence] = next.skipSilence
+                p[K.motionCovers] = next.motionCovers
             }
         }
     }

@@ -242,16 +242,21 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         navController = navController,
                         startDestination = Tab.Home.route,
                         modifier = Modifier.fillMaxSize().nestedScroll(foldScroll),
+                        // A page pushes in whole from the right over the one before, which slides a third of
+                        // the way back and dims (on black, a fade is a dim). Back runs it the other way, and
+                        // the system back swipe scrubs it under the finger.
                         enterTransition = {
                             if (Tab.entries.any { it.route == targetState.destination.route }) fadeIn(tween(Motion.MEDIUM))
-                            else slideInHorizontally(tween(380, easing = Motion.sheet)) { it } + fadeIn(tween(200))
+                            else slideInHorizontally(tween(PUSH_MS, easing = Motion.sheet)) { it }
                         },
                         exitTransition = {
                             if (Tab.entries.any { it.route == targetState.destination.route }) fadeOut(tween(Motion.SHORT))
-                            else slideOutHorizontally(tween(380, easing = Motion.sheet)) { -it / 4 } + fadeOut(tween(380))
+                            else slideOutHorizontally(tween(PUSH_MS, easing = Motion.sheet)) { -it / 3 } + fadeOut(tween(PUSH_MS), targetAlpha = 0.5f)
                         },
-                        popEnterTransition = { slideInHorizontally(tween(380, easing = Motion.sheet)) { -it / 4 } + fadeIn(tween(380)) },
-                        popExitTransition = { slideOutHorizontally(tween(340, easing = Motion.sheet)) { it } + fadeOut(tween(300)) },
+                        popEnterTransition = {
+                            slideInHorizontally(tween(PUSH_MS, easing = Motion.sheet)) { -it / 3 } + fadeIn(tween(PUSH_MS), initialAlpha = 0.5f)
+                        },
+                        popExitTransition = { slideOutHorizontally(tween(PUSH_MS - 40, easing = Motion.sheet)) { it } },
                     ) {
                         composable(Tab.Home.route) { HomeScreen(onSearch = { openTab(Tab.Search) }) }
                         composable(Tab.Explore.route) { ExploreScreen() }
@@ -340,3 +345,5 @@ private fun openLink(uri: Uri, nav: Nav, play: (String) -> Unit) {
         path.startsWith("/channel/") -> nav.artist(path.removePrefix("/channel/"))
     }
 }
+
+private const val PUSH_MS = 420

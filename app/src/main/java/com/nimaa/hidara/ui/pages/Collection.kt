@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +67,11 @@ fun CollectionHeader(
     /** The image blurred behind the header; the cover unless given. */
     backdrop: String? = cover,
     description: String? = null,
+    /** A moving cover to play over [cover], once it has a frame to show. */
+    motion: String? = null,
 ) {
+    val sheet = com.nimaa.hidara.ui.player.LocalPlayerSheet.current
+    val playerClosed by remember { derivedStateOf { (sheet?.offset ?: 1f) > 0.99f } }
     Box(modifier.fillMaxWidth()) {
         if (backdrop != null) {
             val blurs = android.os.Build.VERSION.SDK_INT >= 31
@@ -91,6 +97,11 @@ fun CollectionHeader(
         ) {
             Box(Modifier.size(250.dp).shadow(28.dp, coverShape, ambientColor = Color.Black, spotColor = Color.Black)) {
                 if (art != null) art() else Cover(cover, Modifier.size(250.dp), shape = coverShape)
+                if (motion != null) {
+                    Box(Modifier.size(250.dp).clip(coverShape)) {
+                        com.nimaa.hidara.ui.player.MotionVideo(motion, playing = playerClosed, maxPixels = 720)
+                    }
+                }
             }
             Spacer(Modifier.height(18.dp))
             Text(

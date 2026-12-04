@@ -131,7 +131,7 @@ fun CategoryTile(category: Category, modifier: Modifier = Modifier, onClick: () 
     Box(
         modifier.aspectRatio(1.62f).clip(MaterialTheme.shapes.medium).background(fill).bounceClick(scale = 0.97f, onClick = onClick),
     ) {
-        Emblem(abs(category.title.hashCode()) % 4, Modifier.fillMaxSize())
+        Emblem(abs(category.title.hashCode()) % 4, Modifier.fillMaxSize(), order = abs(category.title.hashCode() / 4))
         Text(
             category.title,
             style = MaterialTheme.typography.titleSmall.copy(fontSize = MaterialTheme.typography.titleSmall.fontSize * 1.05f),
@@ -157,15 +157,31 @@ private fun deepen(color: Color): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-/** One of four pale outline shapes in the tile's top-right corner: rings, a wave, an arc, stacked bars. */
+/**
+ * One of four pale outline shapes in the tile's top-right corner: rings, a wave,
+ * an arc, stacked bars. Each draws itself in once when the tile first shows
+ * (rings opening out, the wave and arc tracing on, the bars rising), each tile
+ * a beat after the one before, then holds still: movement on arrival, nothing
+ * running after.
+ */
 @Composable
-private fun Emblem(kind: Int, modifier: Modifier) {
+private fun Emblem(kind: Int, modifier: Modifier, order: Int = 0) {
+    val drawn = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(90L + (order % 8) * 55L)
+        drawn.animateTo(1f, androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+    }
     Canvas(modifier.graphicsLayer { alpha = 0.32f }) {
-        val stroke = Stroke(width = 2.dp.toPx())
+        val p = drawn.value
+        val stroke = Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         val c = Offset(size.width * 0.86f, size.height * 0.2f)
         val r = size.height * 0.42f
         when (kind) {
-            0 -> for (i in 1..3) drawCircle(Color.White, radius = r * i / 3f, center = c, style = stroke)
+            0 -> for (i in 1..3) {
+                // Opening out from the centre, the outer rings a little behind the inner
+                val k = ((p * 1.4f) - (i - 1) * 0.2f).coerceIn(0f, 1f)
+                if (k > 0f) drawCircle(Color.White.copy(alpha = k), radius = r * i / 3f * (0.6f + 0.4f * k), center = c, style = stroke)
+            }
             1 -> {
                 val path = androidx.compose.ui.graphics.Path()
                 val y = size.height * 0.24f
@@ -177,14 +193,22 @@ private fun Emblem(kind: Int, modifier: Modifier) {
                     x += 28.dp.toPx()
                     up = !up
                 }
-                drawPath(path, Color.White, style = stroke)
+                // Traced on from the left
+                val measure = androidx.compose.ui.graphics.PathMeasure()
+                measure.setPath(path, false)
+                val part = androidx.compose.ui.graphics.Path()
+                measure.getSegment(0f, measure.length * p, part, true)
+                drawPath(part, Color.White, style = stroke)
             }
-            2 -> drawArc(Color.White, 140f, 260f, false, topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(r * 2, r * 2), style = stroke)
+            2 -> drawArc(Color.White, 140f, 260f * p, false, topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(r * 2, r * 2), style = stroke)
             else -> for (i in 0..3) {
-                val h = size.height * (0.16f + 0.1f * ((i * 7) % 4))
-                drawRoundRect(
+                // Rising one after another
+                val k = ((p * 1.6f) - i * 0.2f).coerceIn(0f, 1f)
+                val full = size.height * (0.16f + 0.1f * ((i * 7) % 4))
+                val h = full * k
+                if (h > 1f) drawRoundRect(
                     Color.White,
-                    topLeft = Offset(size.width * (0.62f + i * 0.08f), size.height * 0.08f),
+                    topLeft = Offset(size.width * (0.62f + i * 0.08f), size.height * 0.08f + (full - h)),
                     size = androidx.compose.ui.geometry.Size(size.width * 0.04f, h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f),
                     style = stroke,

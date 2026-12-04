@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -181,6 +182,11 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
         val found = runCatching { graph.lyrics.get(song, prefs.lyricsSource) }.getOrNull()
         lyrics = found?.lyrics ?: Lyrics.None()
         offset = found?.offsetMs ?: 0
+    }
+    // The album's moving cover, when it has one
+    var motion by remember(song.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.id, prefs.motionCovers, style) {
+        motion = if (prefs.motionCovers && style != PlayerStyle.Vinyl) graph.motion.forSong(song)?.square else null
     }
     val time = rememberLyricTime({ player.position }, { player.isPlaying.value }, { player.speed }, { player.jumps }, offset)
 
@@ -376,6 +382,7 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
         val cover = @Composable {
             HeroArt(
                 song = song,
+                motion = motion,
                 style = style,
                 playing = playing,
                 pulse = playing && prefs.bassPulse,
@@ -525,6 +532,7 @@ private val DeckHeight = 236.dp
 @Composable
 private fun HeroArt(
     song: Song,
+    motion: String?,
     style: PlayerStyle,
     playing: Boolean,
     pulse: Boolean,
@@ -630,6 +638,7 @@ private fun HeroArt(
                 coil3.compose.AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             }
         }
+        motion?.let { MotionVideo(it, playing, Modifier.fillMaxSize()) }
         if (round) VinylGrooves()
         if (hint != 0) {
             Box(Modifier.fillMaxSize(), contentAlignment = if (hint < 0) Alignment.CenterStart else Alignment.CenterEnd) {
@@ -697,8 +706,10 @@ private fun LyricStrip(lyrics: Lyrics?, time: androidx.compose.runtime.State<Lon
     val sung = remember(synced) { synced.lines.filter { it.text.isNotBlank() } }
     val index by remember(sung) { derivedStateOf { Lrc.activeLine(sung, time.value + 200).coerceAtLeast(0) } }
     val line = sung.getOrNull(index) ?: return
+    // Room for two rows whether the line needs one or two, so the title above doesn't bob with every line
+    val twoRows = with(LocalDensity.current) { 44.sp.toDp() }
     Box(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen),
+        Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = twoRows).clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen),
     ) {
         Crossfade(line, animationSpec = tween(320), label = "strip") { shown ->
             SweptLine(

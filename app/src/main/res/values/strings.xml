@@ -410,4 +410,6 @@
     <string name="output_picker">Play on</string>
     <string name="player_style_full">Full</string>
     <string name="player_style_card">Card</string>
+    <string name="set_motion_covers">Moving covers</string>
+    <string name="set_motion_covers_body">Albums that have a looping animated cover play it in Now Playing, on their page and on Home. Uses a little more data.</string>
 </resources>

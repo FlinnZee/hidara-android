@@ -15,8 +15,8 @@ android {
         applicationId = "com.nimaa.hidara"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.7.0"
+        versionCode = 10
+        versionName = "0.8.0"
         // Every build is labelled beta until the first full release
         buildConfigField("boolean", "BETA", "true")
     }
@@ -121,6 +121,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.exoplayer.hls)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

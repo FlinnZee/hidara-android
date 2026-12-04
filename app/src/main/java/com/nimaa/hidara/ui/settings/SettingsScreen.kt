@@ -238,6 +238,9 @@ fun SettingsScreen() {
                     value = styles.firstOrNull { it.first == styleNow }?.second, chevron = true,
                     onClick = { choosing = styleTitle to styles.map { (v, label) -> Choice(label, styleNow == v) { set { copy(playerStyle = v) } } } },
                 )
+                GroupRow(stringResource(R.string.set_motion_covers), icon = R.drawable.ph_play_circle_fill, iconColor = Tints.pink, subtitle = stringResource(R.string.set_motion_covers_body)) {
+                    IosSwitch(prefs.motionCovers, { v -> set { copy(motionCovers = v) } })
+                }
                 GroupRow(stringResource(R.string.set_cover_colors), icon = R.drawable.ph_palette_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_cover_colors_body), divider = false) {
                     IosSwitch(prefs.coverColors, { v -> set { copy(coverColors = v) } })
                 }

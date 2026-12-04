@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -109,9 +110,12 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, scale: Float = 0.
 }
 
 /** Click with the press-scale and no highlight: for icons and buttons rather than rows. */
-fun Modifier.bounceClick(enabled: Boolean = true, scale: Float = 0.9f, onClick: () -> Unit): Modifier = composed {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.bounceClick(enabled: Boolean = true, scale: Float = 0.9f, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
-    this.pressScale(interaction, scale).clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
+    val pressed = this.pressScale(interaction, scale)
+    if (onLongClick == null) pressed.clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
+    else pressed.combinedClickable(interaction, indication = null, enabled = enabled, onLongClick = onLongClick, onClick = onClick)
 }
 
 /** iOS switch: a white knob on a pill, the pill in the tint when on. */

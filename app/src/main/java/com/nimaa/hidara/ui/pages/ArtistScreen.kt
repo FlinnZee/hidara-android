@@ -91,7 +91,7 @@ fun ArtistScreen(id: String) {
         val top = ready.shelves.firstOrNull()?.items?.filterIsInstance<Song>().orEmpty()
         IosMenu(
             onDismiss = { menu = false },
-            header = { MenuHeader(ready.artist.thumbnail, ready.artist.title, ready.subscribers.orEmpty()) },
+            header = { MenuHeader(ready.artist.thumbnail, ready.artist.title, ready.subscribers.orEmpty(), round = true) },
             groups = listOf(
                 buildList {
                     if (ready.radioId != null) add(MenuAction(stringResource(R.string.radio), R.drawable.ph_radio) { playRadio(); menu = false })
