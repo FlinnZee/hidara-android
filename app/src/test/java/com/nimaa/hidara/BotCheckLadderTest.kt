@@ -106,5 +106,39 @@ class BotCheckLadderTest {
         assertTrue(second is BotCheckException)
         assertEquals("no route is asked again for five minutes", asked, players.get())
         assertTrue(tookMs < 50)
+
+        // Retry (or the VPN switching off) clears that, and the ladder is walked again at once
+        resolver.reset()
+        runCatching { resolver.resolveBlocking("mzB1VGEGcSU") }
+        assertTrue("asked again after reset", players.get() > asked)
+    }
+
+    @Test
+    fun theVisitorIdRoutesServeOpus() {
+        live()
+        val resolver = StreamResolver(http)
+        for (route in listOf(StreamResolver.Route.VisionOs, StreamResolver.Route.AndroidVr)) {
+            val stream = resolver.viaRoute(route, song)
+            val (code, type) = fetch(stream)
+            println("  $route: ${stream.mimeType} ${stream.bitrate} kbps, $code $type")
+            assertEquals(206, code)
+            assertTrue(type.startsWith("audio/"))
+        }
+    }
+
+    @Test
+    fun aBotCheckFallsBackToTheBestAudioFirst() {
+        live()
+        val resolver = StreamResolver(http)
+        resolver.newPipeRoute = { _, _ -> throw SignInConfirmNotBotException("Sign in to confirm you're not a bot") }
+        val stream = resolver.resolveBlocking(song)
+        println("  fell back to ${stream.via}: ${stream.mimeType} ${stream.bitrate} kbps")
+        assertEquals("visionos", stream.via)
+    }
+
+    @Test
+    fun onAVpnTheMessageSaysToSwitchServerAndRetry() {
+        val message = BotCheckException(signedIn = false, onVpn = true).message!!
+        assertTrue(message.contains("VPN server") && message.contains("Retry"))
     }
 }

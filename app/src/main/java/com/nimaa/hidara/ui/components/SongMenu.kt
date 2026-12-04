@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +79,9 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
     val isLiked = song.id in liked
 
     fun close() = onDismiss()
-    fun say(text: String) = scope.launch { toast.showSnackbar(text) }
+    // Work started from the sheet outlives it: the sheet's own scope ends the moment it closes
+    val app = graph.scope
+    fun say(text: String) = app.launch { toast.showSnackbar(text) }
 
     if (picking) {
         AddToPlaylistSheet(listOf(song), onDismiss = { picking = false; close() })
@@ -108,17 +111,17 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
                 if (isLiked) R.drawable.ph_heart_fill else R.drawable.ph_heart,
                 stringResource(if (isLiked) R.string.unlike else R.string.like),
             ) {
-                scope.launch { setLiked(context, song, !isLiked) }; close()
+                app.launch { setLiked(context, song, !isLiked) }; close()
             }
             if (!song.isLocalFile) {
                 val downloading = stringResource(R.string.download_started)
                 if (download?.state == DownloadState.Done || download?.state == DownloadState.Running) {
                     MenuRow(R.drawable.ph_trash, stringResource(R.string.remove_download)) {
-                        scope.launch { graph.downloads.remove(song.id) }; close()
+                        app.launch { graph.downloads.remove(song.id) }; close()
                     }
                 } else {
                     MenuRow(R.drawable.ph_download_simple, stringResource(R.string.download)) {
-                        scope.launch { graph.downloads.add(listOf(song)) }; say(downloading); close()
+                        app.launch { graph.downloads.add(listOf(song)) }; say(downloading); close()
                     }
                 }
                 MenuRow(R.drawable.ph_radio, stringResource(R.string.start_radio)) {
@@ -163,6 +166,13 @@ fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val playlists by graph.library.playlists.collectAsState(emptyList())
     var naming by remember { mutableStateOf(false) }
+    // Saved on the app's scope: this sheet closes straight away, and its own scope would cancel the save
+    val app = graph.scope
+    // Which playlists already hold these songs (all of them), marked with a tick
+    var holding by remember { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(playlists, songs) {
+        holding = playlists.filter { p -> graph.library.playlistSongIds(p.id).containsAll(songs.map { it.id }) }.map { it.id }.toSet()
+    }
 
     if (naming) {
         NameDialog(
@@ -170,7 +180,7 @@ fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
             initial = "",
             onDismiss = { naming = false },
             onSave = { name ->
-                scope.launch {
+                app.launch {
                     graph.library.createPlaylist(name, songs)
                     toast.showSnackbar(context.getString(R.string.added_to, name))
                 }
@@ -187,11 +197,15 @@ fun AddToPlaylistSheet(songs: List<Song>, onDismiss: () -> Unit) {
             )
             MenuRow(R.drawable.ph_plus, stringResource(R.string.new_playlist)) { naming = true }
             for (playlist in playlists) {
-                MenuRow(R.drawable.ph_music_notes, playlist.name) {
-                    scope.launch {
-                        graph.library.addToPlaylist(playlist.id, songs)
-                        playlist.ytmId?.let { runCatching { graph.ytm.addToPlaylist(it, songs) } }
-                        toast.showSnackbar(context.getString(R.string.added_to, playlist.name))
+                val has = playlist.id in holding
+                MenuRow(if (has) R.drawable.ph_check_circle_fill else R.drawable.ph_music_notes, playlist.name) {
+                    app.launch {
+                        val added = graph.library.addToPlaylist(playlist.id, songs)
+                        if (added.isNotEmpty()) playlist.ytmId?.let { runCatching { graph.ytm.addToPlaylist(it, added) } }
+                        toast.showSnackbar(
+                            if (added.isEmpty()) context.getString(R.string.already_in, playlist.name)
+                            else context.getString(R.string.added_to, playlist.name),
+                        )
                     }
                     onDismiss()
                 }

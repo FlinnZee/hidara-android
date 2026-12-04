@@ -65,7 +65,17 @@ data class Release(
     val sha256: String,
     val minSdk: Int,
     val notes: List<Change>,
-)
+    /** Published as a beta (the website and the app say so). */
+    val beta: Boolean = false,
+) {
+    val label: String get() = versionLabel(versionName, beta)
+}
+
+/** "0.4.1 beta" for beta builds, "0.4.1" otherwise. */
+fun versionLabel(name: String, beta: Boolean): String = if (beta) "$name beta" else name
+
+/** This install's version, as people see it. */
+val currentVersionLabel: String get() = versionLabel(BuildConfig.VERSION_NAME, BuildConfig.BETA)
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -455,7 +465,7 @@ class Updater(
         }
         post(
             context, NOTE_UPDATED,
-            context.getString(R.string.update_done_title, BuildConfig.VERSION_NAME),
+            context.getString(R.string.update_done_title, currentVersionLabel),
             context.getString(R.string.update_done_body),
             Intent(context, MainActivity::class.java),
         )
@@ -467,7 +477,7 @@ class Updater(
         store.edit { putString(NOTIFIED, key) }
         post(
             app, NOTE_AVAILABLE,
-            app.getString(if (ready) R.string.update_ready_title else R.string.update_available_title, release.versionName),
+            app.getString(if (ready) R.string.update_ready_title else R.string.update_available_title, release.label),
             release.notes.firstOrNull()?.title ?: app.getString(R.string.update_available_body),
             Intent(app, MainActivity::class.java).putExtra(MainActivity.OPEN_UPDATE, true),
         )
@@ -563,6 +573,7 @@ class Updater(
                 sha256 = s("sha256") ?: throw IOException("no sha256"),
                 minSdk = s("minSdk")?.toIntOrNull() ?: 1,
                 notes = Changelog.changes(o["notes"]),
+                beta = s("beta") == "true",
             )
         }
 

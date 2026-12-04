@@ -178,6 +178,7 @@ class PlaybackService : MediaSessionService() {
             startPosition = player.currentPosition
             PlayerHub.problem.value = null
             PlayerHub.problemNeedsAccount.value = false
+            PlayerHub.problemCanRetry.value = false
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) retriedFor = null
             if (PlayerHub.sleepAtSongEnd.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 PlayerHub.sleepAtSongEnd.value = false
@@ -226,11 +227,13 @@ class PlaybackService : MediaSessionService() {
             cause.firstOrNull { it is BotCheckException }?.let { bot ->
                 bot as BotCheckException
                 PlayerHub.problem.value = bot.message
-                PlayerHub.problemNeedsAccount.value = !bot.signedIn
+                PlayerHub.problemNeedsAccount.value = !bot.signedIn && !bot.onVpn
+                PlayerHub.problemCanRetry.value = true
                 player.pause()
                 return
             }
             PlayerHub.problemNeedsAccount.value = false
+            PlayerHub.problemCanRetry.value = false
             PlayerHub.problem.value = when {
                 cause.any { it is StreamUnavailableException } -> cause.first { it is StreamUnavailableException }.message
                 cause.any { it is HttpDataSource.HttpDataSourceException } -> "No connection. Downloaded songs still play."

@@ -27,6 +27,9 @@ object PlayerHub {
     /** The problem is YouTube's bot check and connecting YouTube Music may get past it. */
     val problemNeedsAccount = MutableStateFlow(false)
 
+    /** Playback stopped on the bot check; Retry may get through (after switching VPN server, say). */
+    val problemCanRetry = MutableStateFlow(false)
+
     /** How loud the current song is next to YouTube's target, as applied (dB), for Settings. */
     val levelling = MutableStateFlow<Float?>(null)
 }

@@ -15,8 +15,10 @@ android {
         applicationId = "com.nimaa.hidara"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
+        // Every build is labelled beta until the first full release
+        buildConfigField("boolean", "BETA", "true")
     }
 
     // The key every published APK is signed with. Android installs an update only when it's

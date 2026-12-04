@@ -2,7 +2,10 @@ package com.nimaa.hidara.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +26,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nimaa.hidara.R
@@ -48,7 +55,10 @@ import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.player.PlayerHub
 import com.nimaa.hidara.player.QueueEntry
+import com.nimaa.hidara.ui.components.LocalToast
 import com.nimaa.hidara.ui.components.MenuRow
+import com.nimaa.hidara.ui.components.NameDialog
+import com.nimaa.hidara.ui.components.SongMenu
 import com.nimaa.hidara.ui.components.PageGutter
 import com.nimaa.hidara.ui.components.SongRow
 import com.nimaa.hidara.ui.theme.hidara
@@ -56,18 +66,25 @@ import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-/** Up next: what follows the current song. Drag to reorder, X to remove, autoplay songs last. */
+/**
+ * Up next: what follows the current song. Drag to reorder, swipe or X to remove, the song menu on
+ * a long press; shuffle what's coming or keep the whole queue as a playlist. Autoplay songs come last.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueSheet(onDismiss: () -> Unit) {
-    val graph = LocalContext.current.graph
+    val context = LocalContext.current
+    val graph = context.graph
     val player = graph.player
+    val toast = LocalToast.current
     val queue by player.queue.collectAsState()
     val index by player.index.collectAsState()
     val playing by player.isPlaying.collectAsState()
     val prefs by graph.settings.prefs.collectAsState()
     var rows by remember { mutableStateOf(emptyList<QueueEntry>()) }
     LaunchedEffect(queue) { rows = queue }
+    var menuFor by remember { mutableStateOf<QueueEntry?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         val a = rows.indexOfFirst { it.uid == from.key }
@@ -75,6 +92,29 @@ fun QueueSheet(onDismiss: () -> Unit) {
         if (a > index && b > index) {
             rows = rows.toMutableList().apply { add(b, removeAt(a)) }
             player.move(a, b)
+        }
+    }
+    val upNext = rows.drop(index + 1)
+    val minutes = (upNext.sumOf { it.song.durationMs ?: 0L } / 60_000).toInt()
+
+    menuFor?.let { entry ->
+        SongMenu(entry.song, onDismiss = { menuFor = null }) { close ->
+            if (entry.index != index) {
+                MenuRow(R.drawable.ph_x, stringResource(R.string.remove_from_queue)) {
+                    player.remove(entry.index)
+                    close()
+                }
+            }
+        }
+    }
+    if (saving) {
+        val saved = stringResource(R.string.saved_playlist)
+        NameDialog(stringResource(R.string.queue_save), "", onDismiss = { saving = false }) { name ->
+            saving = false
+            graph.scope.launch {
+                graph.library.createPlaylist(name, rows.map { it.song }.distinctBy { it.id })
+                toast.showSnackbar(saved)
+            }
         }
     }
 
@@ -85,8 +125,25 @@ fun QueueSheet(onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxHeight(0.92f)) {
             Row(Modifier.fillMaxWidth().padding(start = PageGutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.queue), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0, modifier = Modifier.weight(1f))
-                TextButton(onClick = player::clearUpNext) { Text(stringResource(R.string.queue_clear), color = hidara.fg1) }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.queue), style = MaterialTheme.typography.headlineSmall, color = hidara.fg0)
+                    if (upNext.isNotEmpty()) {
+                        Text(
+                            pluralStringResource(R.plurals.queue_count, upNext.size, upNext.size, minutes),
+                            style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+                        )
+                    }
+                }
+            }
+            if (rows.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = PageGutter - 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    QueueAction(R.drawable.ph_shuffle, stringResource(R.string.queue_shuffle), enabled = upNext.size > 1) { player.shuffleUpNext() }
+                    QueueAction(R.drawable.ph_list_plus, stringResource(R.string.queue_save)) { saving = true }
+                    QueueAction(R.drawable.ph_trash, stringResource(R.string.queue_clear), enabled = upNext.isNotEmpty()) { player.clearUpNext() }
+                }
             }
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 items(rows, key = { it.uid }) { entry ->
@@ -108,25 +165,44 @@ fun QueueSheet(onDismiss: () -> Unit) {
                                     )
                                 }
                             }
-                            SongRow(
-                                entry.song,
-                                onClick = { player.skipTo(entry.index) },
-                                isCurrent = isCurrent,
-                                isPlaying = playing,
-                                trailing = {
-                                    if (!isCurrent) {
-                                        IconButton(onClick = { player.remove(entry.index) }) {
-                                            Icon(painterResource(R.drawable.ph_x), stringResource(R.string.remove), tint = hidara.fg2, modifier = Modifier.size(18.dp))
+                            val row = @Composable {
+                                SongRow(
+                                    entry.song,
+                                    onClick = { player.skipTo(entry.index) },
+                                    modifier = Modifier.background(hidara.bg1),
+                                    isCurrent = isCurrent,
+                                    isPlaying = playing,
+                                    onMore = { menuFor = entry },
+                                    trailing = {
+                                        if (!isCurrent) {
+                                            Icon(
+                                                painterResource(R.drawable.ph_dots_six_vertical),
+                                                stringResource(R.string.reorder),
+                                                tint = hidara.fg2,
+                                                modifier = Modifier.draggableHandle().padding(8.dp),
+                                            )
                                         }
-                                        Icon(
-                                            painterResource(R.drawable.ph_dots_six_vertical),
-                                            stringResource(R.string.reorder),
-                                            tint = hidara.fg2,
-                                            modifier = Modifier.draggableHandle().padding(8.dp),
-                                        )
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
+                            if (isCurrent) {
+                                row()
+                            } else {
+                                // Swipe a song away to take it out of the queue
+                                val swipe = rememberSwipeToDismissBoxState()
+                                LaunchedEffect(swipe.currentValue) {
+                                    if (swipe.currentValue != SwipeToDismissBoxValue.Settled) player.remove(entry.index)
+                                }
+                                SwipeToDismissBox(
+                                    state = swipe,
+                                    backgroundContent = {
+                                        Box(
+                                            Modifier.fillMaxSize().background(hidara.danger.copy(alpha = 0.22f)).padding(horizontal = PageGutter),
+                                            contentAlignment = if (swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+                                        ) { Icon(painterResource(R.drawable.ph_trash), stringResource(R.string.remove), tint = hidara.fg0) }
+                                    },
+                                ) { row() }
+                            }
                         }
                     }
                 }
@@ -140,6 +216,15 @@ fun QueueSheet(onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QueueAction(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Icon(painterResource(icon), null, tint = if (enabled) hidara.fg0 else hidara.fg2, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) hidara.fg0 else hidara.fg2)
     }
 }
 

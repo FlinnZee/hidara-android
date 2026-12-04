@@ -100,7 +100,10 @@ interface PlayDao {
 @Dao
 interface PlaylistDao {
     @Query(
-        """SELECT p.id, p.name, p.ytmId, p.thumbnail, COUNT(ps.songId) AS count FROM playlists p
+        """SELECT p.id, p.name, p.ytmId,
+           COALESCE(p.thumbnail, (SELECT s.thumbnail FROM playlist_songs f JOIN songs s ON s.id = f.songId
+             WHERE f.playlistId = p.id AND s.thumbnail IS NOT NULL ORDER BY f.position LIMIT 1)) AS thumbnail,
+           COUNT(ps.songId) AS count FROM playlists p
            LEFT JOIN playlist_songs ps ON ps.playlistId = p.id GROUP BY p.id ORDER BY p.createdAt DESC""",
     )
     fun all(): Flow<List<PlaylistSummary>>

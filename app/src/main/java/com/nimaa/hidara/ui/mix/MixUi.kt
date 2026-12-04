@@ -294,8 +294,13 @@ fun MixScreen(id: String, contentPadding: PaddingValues) {
                         toast.showSnackbar(saved)
                     }
                 })
+                val queued = stringResource(R.string.added_all_to_queue)
+                HeaderIcon(R.drawable.ph_list_plus, stringResource(R.string.add_all_to_queue), {
+                    graph.player.addToQueue(songs)
+                    graph.scope.launch { toast.showSnackbar(queued) }
+                })
                 HeaderIcon(R.drawable.ph_download_simple, stringResource(R.string.download_all), {
-                    scope.launch { graph.downloads.add(songs) }
+                    graph.scope.launch { graph.downloads.add(songs) }
                 })
             }
         }

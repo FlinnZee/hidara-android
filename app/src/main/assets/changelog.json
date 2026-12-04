@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.4.1",
+    "date": "2026-12-04",
+    "items": [
+      {
+        "kind": "fixed",
+        "title": "Adding to a playlist always works",
+        "text": "Sometimes a song didn't make it into the playlist you picked. Now it always does, and if it's already there hidara says so (playlists that have it show a tick)."
+      },
+      {
+        "kind": "fixed",
+        "title": "Liked songs opens",
+        "text": "Tapping Liked songs in Library started playing instead of showing your songs. Now it opens a page with all of them, a search box, sorting by recently liked, title or artist, and buttons to play, shuffle, queue or download them."
+      },
+      {
+        "kind": "fixed",
+        "title": "Playing on a VPN",
+        "text": "hidara gets past YouTube's \"confirm you're not a bot\" more often, with better sound when it does. When YouTube still blocks a VPN server, hidara says so and gives you a Retry button; switching server or turning the VPN off is picked up straight away."
+      },
+      {
+        "kind": "new",
+        "title": "More you can do with the queue",
+        "text": "In Up next: shuffle what's coming, save the whole queue as a playlist, swipe a song away to remove it, and long-press any song for its menu. The top shows how many songs and minutes are left."
+      },
+      {
+        "kind": "new",
+        "title": "Playlists, made easier",
+        "text": "Your playlists suggest songs to add, picked from what's already in them, one tap each. Long playlists get a search box. Albums, playlists, mixes and Liked songs have Add all to queue, and playlists without a cover show their first song's art."
+      },
+      {
+        "kind": "better",
+        "title": "Beta, and proud of it",
+        "text": "Until the first full release, the version shows as beta everywhere in the app."
+      }
+    ]
+  },
+  {
     "version": "0.4.0",
     "date": "2026-12-03",
     "items": [

@@ -99,7 +99,25 @@ class AppGraph(private val app: Application) {
         quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },
         downloadQuality = { settings.prefs.value.downloadQuality },
         auth = { account.current },
+        onVpn = { onVpn() },
     ).also { if (BuildConfig.DEBUG) DebugBotCheck.attach(app, it) }
+
+    init {
+        // A VPN switched on or off, or another network: what YouTube blocked before may play now
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    private var lastVpn: Boolean? = null
+                    override fun onAvailable(network: android.net.Network) = streams.reset()
+                    override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) {
+                        val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                        if (lastVpn != null && lastVpn != vpn) streams.reset()
+                        lastVpn = vpn
+                    }
+                },
+            )
+        }
+    }
     val lyrics = LyricsRepository(http, music, db.lyrics())
     val device = DeviceMusic(app)
     val downloads = Downloads(app, library)
@@ -120,6 +138,13 @@ class AppGraph(private val app: Application) {
 
     fun clearAudioCache() {
         runCatching { audioCache.keys.toList().forEach { audioCache.removeResource(it) } }
+    }
+
+    /** Whether the connection goes through a VPN. */
+    fun onVpn(): Boolean {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     /** Wi-Fi quality applies on any connection that isn't metered. */

@@ -66,6 +66,7 @@ import com.nimaa.hidara.ui.components.LocalToast
 import com.nimaa.hidara.ui.home.HomeScreen
 import com.nimaa.hidara.ui.library.HistoryScreen
 import com.nimaa.hidara.ui.library.LibraryScreen
+import com.nimaa.hidara.ui.library.LikedScreen
 import com.nimaa.hidara.ui.onboarding.Welcome
 import com.nimaa.hidara.ui.pages.AlbumScreen
 import com.nimaa.hidara.ui.pages.ArtistScreen
@@ -136,17 +137,23 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     // A playback problem while Now Playing is closed: say it, and offer the account when that can help
     val problem by PlayerHub.problem.collectAsState()
     val needsAccount by PlayerHub.problemNeedsAccount.collectAsState()
+    val canRetry by PlayerHub.problemCanRetry.collectAsState()
     val connect = stringResource(R.string.connect_ytm)
-    LaunchedEffect(problem, needsAccount) {
+    val retry = stringResource(R.string.retry)
+    LaunchedEffect(problem, needsAccount, canRetry) {
         val text = problem ?: return@LaunchedEffect
         if (playerOpen) return@LaunchedEffect
         val result = toast.showSnackbar(
             message = text,
-            actionLabel = if (needsAccount) connect else null,
+            actionLabel = when {
+                needsAccount -> connect
+                canRetry -> retry
+                else -> null
+            },
             withDismissAction = true,
             duration = SnackbarDuration.Long,
         )
-        if (result == SnackbarResult.ActionPerformed) nav.signIn()
+        if (result == SnackbarResult.ActionPerformed) if (needsAccount) nav.signIn() else graph.player.retry()
     }
 
     // A song or page handed to hidara from outside
@@ -237,6 +244,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                     composable("history") { HistoryScreen(padding) }
                     composable("mix/{id}") { MixScreen(it.arguments?.getString("id").orEmpty(), padding) }
                     composable("licenses") { LicensesScreen(padding) }
+                    composable("liked") { LikedScreen(padding) }
                     composable("settings") { SettingsScreen(padding) }
                     composable("effects") { EffectsScreen(padding) }
                     composable("signin") { Box(Modifier.padding(padding)) { SignInScreen() } }

@@ -187,7 +187,7 @@ fun SearchScreen(contentPadding: PaddingValues) {
                 contentPadding = contentPadding,
                 onPick = ::submit,
                 onItem = { item ->
-                    scope.launch { graph.library.rememberSearch(query.trim()) }
+                    graph.scope.launch { graph.library.rememberSearch(query.trim()) }
                     focus.clearFocus(force = true)
                     view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
                     if (item is Song) graph.player.play(listOf(item)) else openItem(item, nav, graph.player)

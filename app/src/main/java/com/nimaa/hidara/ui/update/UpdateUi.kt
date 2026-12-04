@@ -73,9 +73,9 @@ fun updateStatus(state: UpdateState, checkedAt: Long?): String = when (state) {
     UpdateState.Checking -> stringResource(R.string.update_checking)
     UpdateState.UpToDate -> checkedAt?.let { stringResource(R.string.update_up_to_date_when, ago(it)) }
         ?: stringResource(R.string.update_up_to_date)
-    is UpdateState.Available -> stringResource(R.string.update_available, state.release.versionName)
-    is UpdateState.Downloading -> stringResource(R.string.update_downloading, state.release.versionName, (state.progress * 100).toInt())
-    is UpdateState.Ready -> stringResource(R.string.update_ready, state.release.versionName)
+    is UpdateState.Available -> stringResource(R.string.update_available, state.release.label)
+    is UpdateState.Downloading -> stringResource(R.string.update_downloading, state.release.label, (state.progress * 100).toInt())
+    is UpdateState.Ready -> stringResource(R.string.update_ready, state.release.label)
     is UpdateState.Installing -> stringResource(R.string.update_installing)
     is UpdateState.Failed -> state.message
 }
@@ -96,13 +96,15 @@ private val UpdateState.release: Release?
 /** The main button for where the update stands, or null when there's nothing to press. */
 @Composable
 private fun updateAction(state: UpdateState): Pair<String, () -> Unit>? {
-    val updater = LocalContext.current.graph.updater
-    val scope = rememberCoroutineScope()
+    val graph = LocalContext.current.graph
+    val updater = graph.updater
+    // The download outlives the screen it was started from
+    val app = graph.scope
     return when (state) {
-        is UpdateState.Available -> stringResource(R.string.update_download) to { scope.launch { updater.download(state.release) }; Unit }
+        is UpdateState.Available -> stringResource(R.string.update_download) to { app.launch { updater.download(state.release) }; Unit }
         is UpdateState.Ready -> stringResource(R.string.update_install) to { updater.install(state.release) }
         is UpdateState.Failed -> state.release?.let { release ->
-            stringResource(R.string.update_download) to { scope.launch { if (updater.download(release)) updater.install(release) }; Unit }
+            stringResource(R.string.update_download) to { app.launch { if (updater.download(release)) updater.install(release) }; Unit }
         }
         else -> null
     }
@@ -119,7 +121,7 @@ fun UpdateCard() {
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(hidara.bg1).padding(16.dp),
     ) {
-        Text(stringResource(R.string.whats_new_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
+        Text(stringResource(R.string.whats_new_version, com.nimaa.hidara.data.update.currentVersionLabel), style = MaterialTheme.typography.titleMedium, color = hidara.fg0)
         Text(
             updateStatus(state, checkedAt),
             style = MaterialTheme.typography.bodySmall,
@@ -241,7 +243,7 @@ fun WhatsNew(notes: List<Notes>, onDone: () -> Unit) {
                     Mark(size = 28.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        stringResource(R.string.whats_new_version, BuildConfig.VERSION_NAME).uppercase(),
+                        stringResource(R.string.whats_new_version, com.nimaa.hidara.data.update.currentVersionLabel).uppercase(),
                         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.16.em, fontWeight = FontWeight.SemiBold),
                         color = hidara.accent,
                     )

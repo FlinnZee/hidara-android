@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nimaa.hidara.data.model.Song
+import com.nimaa.hidara.graph
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -132,6 +133,17 @@ class PlayerConnection(private val context: Context) {
     }
 
     fun toggle() = withController { c -> if (c.isPlaying) c.pause() else c.play() }
+
+    /** After a problem: forget what failed and try the current song again. */
+    fun retry() {
+        context.graph.streams.reset()
+        PlayerHub.problem.value = null
+        PlayerHub.problemNeedsAccount.value = false
+        withController { c ->
+            c.prepare()
+            c.play()
+        }
+    }
     fun pause() = withController { it.pause() }
     fun next() = withController { it.seekToNextMediaItem() }
     fun previous() = withController { c -> if (c.currentPosition > 4_000) c.seekTo(0) else c.seekToPreviousMediaItem() }
@@ -146,6 +158,17 @@ class PlayerConnection(private val context: Context) {
     /** Clear everything after the current song. */
     fun clearUpNext() = withController { c ->
         if (c.currentMediaItemIndex + 1 < c.mediaItemCount) c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
+    }
+
+    /** Mix up what's coming: the songs picked for later change places; autoplay's songs stay last. */
+    fun shuffleUpNext() = withController { c ->
+        val from = c.currentMediaItemIndex + 1
+        if (from >= c.mediaItemCount) return@withController
+        val rest = (from until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        val (auto, chosen) = rest.partition { MediaItems.isAutoplay(it) }
+        val mixed = if (chosen.size > 1) chosen.shuffled() else auto.shuffled()
+        c.removeMediaItems(from, c.mediaItemCount)
+        c.addMediaItems(from, if (chosen.size > 1) mixed + auto else chosen + mixed)
     }
 
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }

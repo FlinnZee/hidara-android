@@ -187,6 +187,7 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
     val source by PlayerHub.source.collectAsState()
     val problem by PlayerHub.problem.collectAsState()
     val needsAccount by PlayerHub.problemNeedsAccount.collectAsState()
+    val canRetry by PlayerHub.problemCanRetry.collectAsState()
     val sleepAt by PlayerHub.sleepAt.collectAsState()
     val liked by graph.library.likedIds.collectAsState(emptySet())
     val download by graph.downloads.observe(song.id).collectAsState(null)
@@ -313,11 +314,17 @@ fun NowPlaying(song: Song, onClose: () -> Unit) {
             }
             problem?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = hidara.danger, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
-                if (needsAccount) {
-                    androidx.compose.material3.TextButton(
-                        onClick = { onClose(); nav.signIn() },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    ) { Text(stringResource(R.string.connect_ytm), color = hidara.fg0) }
+                Row(Modifier.padding(horizontal = 12.dp)) {
+                    if (canRetry) {
+                        androidx.compose.material3.TextButton(onClick = { player.retry() }) {
+                            Text(stringResource(R.string.retry), color = hidara.fg0)
+                        }
+                    }
+                    if (needsAccount) {
+                        androidx.compose.material3.TextButton(onClick = { onClose(); nav.signIn() }) {
+                            Text(stringResource(R.string.connect_ytm), color = hidara.fg0)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

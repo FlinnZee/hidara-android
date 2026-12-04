@@ -196,7 +196,7 @@ private fun LazyListScope.playlists() {
                 stringResource(R.string.liked_songs),
                 pluralStringResource(R.plurals.songs_count, liked.size, liked.size),
                 null, R.drawable.ph_heart_fill,
-            ) { graph.player.play(liked, source = null) }
+            ) { nav.liked() }
             Tile(stringResource(R.string.history_open), null, null, R.drawable.ph_clock_counter_clockwise) { nav.history() }
             for (p in playlists) {
                 Tile(p.name, pluralStringResource(R.plurals.songs_count, p.count, p.count), p.thumbnail, null) { nav.localPlaylist(p.id) }

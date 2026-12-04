@@ -372,7 +372,7 @@ private fun AboutCard(onLicenses: () -> Unit) {
             Wordmark()
         }
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+        Text(stringResource(R.string.about_version, com.nimaa.hidara.data.update.currentVersionLabel), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(

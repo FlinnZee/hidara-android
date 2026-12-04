@@ -35,6 +35,8 @@ const gradle = fs.readFileSync(path.join(ANDROID, 'app', 'build.gradle.kts'), 'u
 const versionCode = Number(gradle.match(/versionCode\s*=\s*(\d+)/)?.[1])
 const versionName = gradle.match(/versionName\s*=\s*"([^"]+)"/)?.[1]
 if (!versionCode || !versionName) fail('no versionCode / versionName in app/build.gradle.kts')
+// Labelled beta (website, app, GitHub) while the build says so
+const beta = /buildConfigField\("boolean",\s*"BETA",\s*"true"\)/.test(gradle)
 
 const changelog = JSON.parse(
   fs.readFileSync(path.join(ANDROID, 'app', 'src', 'main', 'assets', 'changelog.json'), 'utf8')
@@ -111,6 +113,7 @@ const feed = {
   size: bytes.length,
   sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
   minSdk,
+  beta,
   notes: notes.items
 }
 const feedFile = path.join(out, 'android.json')
@@ -126,6 +129,10 @@ if (!publish) {
 }
 
 // ------------------------------------------------------------ upload
+// The published source must match the APK, so everything in android/ has to be committed first
+if (execFileSync('git', ['status', '--porcelain', '--', '.'], { cwd: ANDROID, encoding: 'utf8' }).trim()) {
+  fail('android/ has uncommitted changes; commit them so the published source matches this APK')
+}
 const sh = (cmd, args) => {
   console.log(`> ${cmd} ${args.join(' ')}`)
   return execFileSync(cmd, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'], shell: true })
@@ -159,6 +166,9 @@ try {
   console.log(`SKIP  GitHub: ${GITHUB} doesn't exist yet, so the fallback feed isn't there`)
 }
 if (github) {
+  // The source of exactly this build, as GPL-3.0 asks: the android/ folder's history, pushed as main
+  sh('git', ['subtree', 'split', '--prefix=android', '-b', 'public-android'])
+  sh('git', ['push', `https://github.com/${GITHUB}.git`, 'public-android:refs/heads/main'])
   const body = notes.items.map((i) => `- **${i.title}**: ${i.text}`).join('\n')
   const bodyFile = path.join(out, 'notes.md')
   fs.writeFileSync(bodyFile, body + '\n')
@@ -169,7 +179,7 @@ if (github) {
     '--repo',
     GITHUB,
     '--title',
-    `"hidara ${versionName}"`,
+    `"hidara ${versionName}${beta ? ' beta' : ''}"`,
     '--notes-file',
     `"${bodyFile}"`,
     `"${apk}"`,

@@ -60,11 +60,16 @@ class Library(val db: HidaraDb) {
         return id
     }
 
-    suspend fun addToPlaylist(id: Long, songs: List<Song>) {
+    /** Adds the songs not in the playlist yet, at the end, and returns them. */
+    suspend fun addToPlaylist(id: Long, songs: List<Song>): List<Song> {
         rememberAll(songs)
-        val current = db.playlists().songIds(id)
-        db.playlists().replaceSongs(id, current + songs.map { it.id }.filter { it !in current })
+        val current = db.playlists().songIds(id).toSet()
+        val added = songs.distinctBy { it.id }.filter { it.id !in current }
+        if (added.isNotEmpty()) db.playlists().replaceSongs(id, db.playlists().songIds(id) + added.map { it.id })
+        return added
     }
+
+    suspend fun playlistSongIds(id: Long): List<String> = db.playlists().songIds(id)
 
     suspend fun setPlaylistOrder(id: Long, songIds: List<String>) = db.playlists().replaceSongs(id, songIds)
 
