@@ -130,7 +130,12 @@ if (!publish) {
 
 // ------------------------------------------------------------ upload
 // The published source must match the APK, so everything in android/ has to be committed first
-if (execFileSync('git', ['status', '--porcelain', '--', '.'], { cwd: ANDROID, encoding: 'utf8' }).trim()) {
+if (
+  execFileSync('git', ['status', '--porcelain', '--', '.'], {
+    cwd: ANDROID,
+    encoding: 'utf8'
+  }).trim()
+) {
   fail('android/ has uncommitted changes; commit them so the published source matches this APK')
 }
 const sh = (cmd, args) => {
