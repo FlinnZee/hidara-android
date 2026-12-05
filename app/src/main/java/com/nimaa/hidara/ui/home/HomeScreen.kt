@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nimaa.hidara.R
+import com.nimaa.hidara.data.moving
 import com.nimaa.hidara.data.mix.Mix
 import com.nimaa.hidara.data.model.AlbumItem
 import com.nimaa.hidara.data.model.ArtistItem
@@ -95,6 +96,7 @@ import com.nimaa.hidara.ui.mix.MixCover
 import com.nimaa.hidara.ui.mix.NewMixDialog
 import com.nimaa.hidara.ui.rememberLoad
 import com.nimaa.hidara.ui.theme.WordmarkStyle
+import com.nimaa.hidara.ui.theme.Lite
 import com.nimaa.hidara.ui.theme.hidara
 import com.nimaa.hidara.ui.theme.rememberCoverColors
 import com.nimaa.hidara.ui.update.UpdateBanner
@@ -148,7 +150,7 @@ fun HomeScreen(onSearch: () -> Unit) {
         // Always there, even before any mix is built: "Make a mix" is the first card then
         run {
             item(key = "picks") {
-                Column(Modifier.animateItem()) {
+                Column(if (Lite.on) Modifier else Modifier.animateItem()) {
                     SectionHeader(stringResource(R.string.home_top_picks), Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
                     TopPicks(mixes, onMix = { nav.mix(it.id) }, onNew = { asking = true })
@@ -158,7 +160,7 @@ fun HomeScreen(onSearch: () -> Unit) {
         }
         if (recent.isNotEmpty()) {
             item(key = "recent") {
-                Column(Modifier.animateItem()) {
+                Column(if (Lite.on) Modifier else Modifier.animateItem()) {
                 SectionHeader(stringResource(R.string.home_recently_played), onMore = { nav.history() })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = PageGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -188,7 +190,7 @@ fun HomeScreen(onSearch: () -> Unit) {
                     }
                 }
                 items(shelves, key = { it.title }) { shelf ->
-                    Column(Modifier.animateItem()) {
+                    Column(if (Lite.on) Modifier else Modifier.animateItem()) {
                         if (shelf.items.count { it is Song } * 2 > shelf.items.size && shelf.items.size >= 8) {
                             QuickPicks(shelf, onPlay = { song -> graph.player.play(listOf(song)) }, onMore = { menuFor = it })
                         } else {
@@ -278,15 +280,15 @@ private fun PickCard(mix: Mix, modifier: Modifier, active: Boolean, distance: ()
     val colors = rememberCoverColors(cover)
     // Asked for once the card first comes to rest, then kept
     var clip by remember(mix.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(mix.id, active, prefs.motionCovers) {
-        if (active && prefs.motionCovers && clip == null) clip = motionFor(mix, graph.motion)
+    LaunchedEffect(mix.id, active, prefs.moving) {
+        if (active && prefs.moving && clip == null) clip = motionFor(mix, graph.motion)
     }
     Box(
         modifier
             .aspectRatio(0.75f)
             .graphicsLayer {
                 // Cards off to the side sit a touch smaller, so the one at rest reads as the one in hand
-                val s = 1f - 0.04f * abs(distance()).coerceAtMost(1f)
+                val s = if (Lite.on) 1f else 1f - 0.04f * abs(distance()).coerceAtMost(1f)
                 scaleX = s
                 scaleY = s
             }
@@ -299,11 +301,11 @@ private fun PickCard(mix: Mix, modifier: Modifier, active: Boolean, distance: ()
             Modifier.fillMaxSize().graphicsLayer {
                 scaleX = 1.1f
                 scaleY = 1.1f
-                translationX = distance() * size.width * 0.09f
+                if (!Lite.on) translationX = distance() * size.width * 0.09f
             },
         ) {
             // The caption's ground: the cover, stretched and out of focus
-            if (Build.VERSION.SDK_INT >= 31 && cover != null) {
+            if (Build.VERSION.SDK_INT >= 31 && cover != null && !Lite.on) {
                 AsyncImage(
                     cover, null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = 1.4f; translationY = size.height * 0.22f }

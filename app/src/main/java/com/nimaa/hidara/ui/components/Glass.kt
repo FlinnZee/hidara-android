@@ -62,7 +62,7 @@ fun rememberGlassBackdrop(): GlassBackdrop {
 /** The app's page area, which the tab bar and mini player sample. */
 val LocalGlass = staticCompositionLocalOf<GlassBackdrop?> { null }
 
-val GlassSupported: Boolean get() = Build.VERSION.SDK_INT >= 31
+val GlassSupported: Boolean get() = Build.VERSION.SDK_INT >= 31 && !com.nimaa.hidara.ui.theme.Lite.on
 
 /** Record this content for the glass above it, and draw it as usual. */
 fun Modifier.glassSource(backdrop: GlassBackdrop?): Modifier =

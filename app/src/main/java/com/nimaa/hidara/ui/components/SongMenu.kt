@@ -77,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.nimaa.hidara.R
+import com.nimaa.hidara.data.moving
 import com.nimaa.hidara.data.db.DownloadState
 import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
@@ -136,7 +137,7 @@ fun IosMenu(
         SideEffect {
             window?.let { w ->
                 w.setDimAmount(0.42f)
-                if (Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 31 && !com.nimaa.hidara.ui.theme.Lite.on) {
                     w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     w.attributes = w.attributes.apply { blurBehindRadius = 64 }
                 }
@@ -284,7 +285,7 @@ fun SongMenu(song: Song, onDismiss: () -> Unit, extra: (@Composable (close: () -
     // The album's moving cover on the lifted card, when it has one (usually already looked up)
     val prefs by graph.settings.prefs.collectAsState()
     var motion by remember(song.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(song.id, prefs.motionCovers) { if (prefs.motionCovers) motion = graph.motion.forSong(song)?.square }
+    LaunchedEffect(song.id, prefs.moving) { if (prefs.moving) motion = graph.motion.forSong(song)?.square }
 
     fun close() = onDismiss()
     // Work started from the menu outlives it: the menu's own scope ends the moment it closes

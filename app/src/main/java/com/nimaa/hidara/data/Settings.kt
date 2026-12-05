@@ -73,9 +73,21 @@ data class Prefs(
     val skipSilence: Boolean = false,
     /** Play an album's moving cover in Now Playing when it has one. */
     val motionCovers: Boolean = true,
+    /**
+     * Lite mode, for phones that struggle: no blur or glass, no moving covers, no glow on the lyrics,
+     * fewer animations. Starts on by itself on phones Android counts as low on memory.
+     */
+    val lowEnd: Boolean = false,
 )
 
 class Settings(private val context: Context, scope: CoroutineScope) {
+    /** Android's own word on it, or under 3 GB of memory: Lite mode starts on, until the person says otherwise. */
+    private val lowEndPhone: Boolean by lazy {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val info = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+        am?.isLowRamDevice == true || (info.totalMem in 1 until 3L * 1024 * 1024 * 1024)
+    }
+
     private object K {
         val qualityWifi = stringPreferencesKey("quality_wifi")
         val qualityMobile = stringPreferencesKey("quality_mobile")
@@ -101,6 +113,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val playerStyle = stringPreferencesKey("player_style")
         val skipSilence = booleanPreferencesKey("skip_silence")
         val motionCovers = booleanPreferencesKey("motion_covers")
+        val lowEnd = booleanPreferencesKey("low_end")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, fallback: E): E =
@@ -133,6 +146,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             playerStyle = p[K.playerStyle] ?: d.playerStyle,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             motionCovers = p[K.motionCovers] ?: d.motionCovers,
+            lowEnd = p[K.lowEnd] ?: lowEndPhone,
         )
     }
 
@@ -176,6 +190,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.playerStyle] = next.playerStyle
                 p[K.skipSilence] = next.skipSilence
                 p[K.motionCovers] = next.motionCovers
+                p[K.lowEnd] = next.lowEnd
             }
         }
     }
@@ -190,3 +205,6 @@ class Settings(private val context: Context, scope: CoroutineScope) {
 
     suspend fun getRaw(key: String): String? = context.store.data.first()[stringPreferencesKey("raw_$key")]
 }
+
+/** Moving covers are on, and the phone isn't in Lite mode. */
+val Prefs.moving: Boolean get() = motionCovers && !lowEnd

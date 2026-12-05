@@ -19,6 +19,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nimaa.hidara.R
+import com.nimaa.hidara.data.moving
 import com.nimaa.hidara.data.model.Shelf
 import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
@@ -131,8 +132,8 @@ fun AlbumScreen(id: String) {
                 item(key = "header") {
                     val prefs by graph.settings.prefs.collectAsState()
                     var motion by remember(album.album.id) { mutableStateOf<String?>(null) }
-                    LaunchedEffect(album.album.id, prefs.motionCovers) {
-                        motion = if (prefs.motionCovers) graph.motion.forAlbum(album.album.title, album.album.artists.firstOrNull()?.name)?.square else null
+                    LaunchedEffect(album.album.id, prefs.moving) {
+                        motion = if (prefs.moving) graph.motion.forAlbum(album.album.title, album.album.artists.firstOrNull()?.name)?.square else null
                     }
                     CollectionHeader(
                         title = album.album.title,

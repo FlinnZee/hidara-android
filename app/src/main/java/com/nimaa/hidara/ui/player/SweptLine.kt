@@ -148,7 +148,7 @@ fun SweptLine(
                 }
 
                 // Glow first, under the letters
-                if (Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 31 && !com.nimaa.hidara.ui.theme.Lite.on) {
                     val glowing = words.filter { glowOf(it, t) > 0.01f }
                     if (glowing.isNotEmpty()) {
                         glowLayer.renderEffect = BlurEffect(glowRadius, glowRadius, TileMode.Decal)

@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.nimaa.hidara.R
+import com.nimaa.hidara.data.moving
 import com.nimaa.hidara.data.lyrics.Lrc
 import com.nimaa.hidara.data.lyrics.Lyrics
 import com.nimaa.hidara.data.model.Song
@@ -185,8 +186,8 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     }
     // The album's moving cover, when it has one
     var motion by remember(song.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(song.id, prefs.motionCovers, style) {
-        motion = if (prefs.motionCovers && style != PlayerStyle.Vinyl) graph.motion.forSong(song)?.square else null
+    LaunchedEffect(song.id, prefs.moving, style) {
+        motion = if (prefs.moving && style != PlayerStyle.Vinyl) graph.motion.forSong(song)?.square else null
     }
     val time = rememberLyricTime({ player.position }, { player.isPlaying.value }, { player.speed }, { player.jumps }, offset)
 

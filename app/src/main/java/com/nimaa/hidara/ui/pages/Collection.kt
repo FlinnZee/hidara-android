@@ -74,7 +74,7 @@ fun CollectionHeader(
     val playerClosed by remember { derivedStateOf { (sheet?.offset ?: 1f) > 0.99f } }
     Box(modifier.fillMaxWidth()) {
         if (backdrop != null) {
-            val blurs = android.os.Build.VERSION.SDK_INT >= 31
+            val blurs = android.os.Build.VERSION.SDK_INT >= 31 && !com.nimaa.hidara.ui.theme.Lite.on
             AsyncImage(
                 backdrop, null,
                 contentScale = ContentScale.Crop,

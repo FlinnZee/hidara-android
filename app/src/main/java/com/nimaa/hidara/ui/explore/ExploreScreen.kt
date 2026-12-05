@@ -166,8 +166,9 @@ private fun deepen(color: Color): Color {
  */
 @Composable
 private fun Emblem(kind: Int, modifier: Modifier, order: Int = 0) {
-    val drawn = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val drawn = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (com.nimaa.hidara.ui.theme.Lite.on) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (drawn.value >= 1f) return@LaunchedEffect
         kotlinx.coroutines.delay(90L + (order % 8) * 55L)
         drawn.animateTo(1f, androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
     }

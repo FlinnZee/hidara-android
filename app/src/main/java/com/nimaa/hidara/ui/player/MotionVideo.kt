@@ -40,6 +40,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 @OptIn(UnstableApi::class)
 @Composable
 fun MotionVideo(url: String, playing: Boolean, modifier: Modifier = Modifier, maxPixels: Int = 1080) {
+    if (com.nimaa.hidara.ui.theme.Lite.on) return
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var shown by remember(url) { mutableStateOf(false) }

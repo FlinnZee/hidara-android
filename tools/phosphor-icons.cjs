@@ -13,6 +13,7 @@ const fs = require('fs')
 const path = require('path')
 
 const ICONS = [
+  'Lightning',
   'Camera',
   'LockSimple',
   'EnvelopeSimple',

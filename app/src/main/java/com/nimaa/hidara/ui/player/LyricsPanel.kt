@@ -295,7 +295,7 @@ private fun LineRow(line: LyricLine, distance: Int, reading: Boolean, time: Stat
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                if (Build.VERSION.SDK_INT >= 31 && blur > 0.2f) {
+                if (Build.VERSION.SDK_INT >= 31 && blur > 0.2f && !com.nimaa.hidara.ui.theme.Lite.on) {
                     val px = blur.dp.toPx()
                     renderEffect = BlurEffect(px, px, TileMode.Decal)
                 }

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.9.1",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Lite mode",
+        "text": "Settings › Performance › Lite mode, for phones that lag: plain backgrounds instead of glass, no moving covers, no glow on the lyrics and fewer animations. Everything else works the same. It starts on by itself on phones with little memory, and you can switch it either way."
+      }
+    ]
+  },
+  {
     "version": "0.9.0",
     "date": "2026-12-05",
     "items": [

@@ -205,6 +205,16 @@ fun SettingsScreen() {
             GroupGap()
         }
 
+        // Performance
+        item(key = "performance") {
+            GroupedSection(header = stringResource(R.string.set_performance), footer = stringResource(R.string.set_lite_footer)) {
+                GroupRow(stringResource(R.string.set_lite), icon = R.drawable.ph_lightning_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_lite_body), divider = false) {
+                    IosSwitch(prefs.lowEnd, { v -> set { copy(lowEnd = v) } })
+                }
+            }
+            GroupGap()
+        }
+
         // Playback
         item(key = "playback") {
             GroupedSection(header = stringResource(R.string.set_playback)) {
@@ -274,7 +284,7 @@ fun SettingsScreen() {
                     onClick = { choosing = styleTitle to styles.map { (v, label) -> Choice(label, styleNow == v) { set { copy(playerStyle = v) } } } },
                 )
                 GroupRow(stringResource(R.string.set_motion_covers), icon = R.drawable.ph_play_circle_fill, iconColor = Tints.pink, subtitle = stringResource(R.string.set_motion_covers_body)) {
-                    IosSwitch(prefs.motionCovers, { v -> set { copy(motionCovers = v) } })
+                    IosSwitch(prefs.motionCovers && !prefs.lowEnd, { v -> set { copy(motionCovers = v, lowEnd = if (v) false else lowEnd) } })
                 }
                 GroupRow(stringResource(R.string.set_cover_colors), icon = R.drawable.ph_palette_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_cover_colors_body), divider = false) {
                     IosSwitch(prefs.coverColors, { v -> set { copy(coverColors = v) } })

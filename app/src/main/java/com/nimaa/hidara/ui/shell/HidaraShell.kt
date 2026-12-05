@@ -115,6 +115,8 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val graph = LocalContext.current.graph
     val ready by graph.settings.ready.collectAsState()
     val prefs by graph.settings.prefs.collectAsState()
+    // Lite mode is read wherever blur, glass and glow are drawn
+    com.nimaa.hidara.ui.theme.Lite.on = prefs.lowEnd
     if (!ready) return
     if (!prefs.onboarded) {
         // A new install starts out up to date: no What's new for it

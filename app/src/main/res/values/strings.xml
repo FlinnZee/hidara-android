@@ -500,4 +500,8 @@
         <item quantity="one">%d song couldn\'t be found</item>
         <item quantity="other">%d songs couldn\'t be found</item>
     </plurals>
+    <string name="set_performance">Performance</string>
+    <string name="set_lite">Lite mode</string>
+    <string name="set_lite_body">For phones that lag. Plain backgrounds instead of glass, no moving covers, no glow on the lyrics and fewer animations.</string>
+    <string name="set_lite_footer">Everything still works the same. It starts on by itself on phones with little memory.</string>
 </resources>

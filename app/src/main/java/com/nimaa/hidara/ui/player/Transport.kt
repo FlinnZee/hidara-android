@@ -91,7 +91,7 @@ private fun Glyph(icon: androidx.compose.ui.graphics.vector.ImageVector, size: D
             this.alpha = alpha
             scaleX = scale
             scaleY = scale
-            if (Build.VERSION.SDK_INT >= 31 && blur > 0.3f) {
+            if (Build.VERSION.SDK_INT >= 31 && blur > 0.3f && !com.nimaa.hidara.ui.theme.Lite.on) {
                 val px = blur * density
                 renderEffect = BlurEffect(px, px, TileMode.Decal)
             }
