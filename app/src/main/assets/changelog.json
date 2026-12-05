@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.9.0",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "kind": "new",
+        "title": "A hidara account",
+        "text": "Make an account, or sign in, and your plays, likes, playlists, saved albums and artists, and your Wrapped follow you to every device, your phone and the PC app alike. Add a picture, a name and a bio. If you'd rather not, nothing changes: hidara works exactly as before without one. You'll be asked once, and it's always in Settings after that. If you forget your password, the recovery code shown when you made the account is the way back in."
+      },
+      {
+        "kind": "new",
+        "title": "Bring in Spotify playlists",
+        "text": "Library › Import from Spotify. Paste a public playlist or album link, watch hidara find each song on YouTube Music, check what turned up, and keep it as a playlist of your own. Spotify's page lists up to about a hundred songs of a playlist."
+      },
+      {
+        "kind": "new",
+        "title": "Edit any playlist",
+        "text": "Rename it, write a few words about it, choose its picture, add songs by searching, drag them into order or remove them. It all works the same on playlists you made, imported from Spotify or saved from YouTube Music."
+      },
+      {
+        "kind": "better",
+        "title": "Glassier glass",
+        "text": "The tab bar, the mini player and the round buttons are lighter and livelier, with light along the top and, on Android 13 and later, a lens at the edge that bends what's underneath."
+      },
+      {
+        "kind": "better",
+        "title": "Quicker to start",
+        "text": "hidara now ships with a profile of what it does when it opens and when you scroll, so the first launch after an update and the first scroll are smoother."
+      },
+      {
+        "kind": "fixed",
+        "title": "Fade between songs",
+        "text": "The fade now runs smoothly on its own beat and follows the curve the ear expects, so it can actually be heard, and a song that ends the queue fades out too."
+      }
+    ]
+  },
+  {
     "version": "0.8.0",
     "date": "2026-12-05",
     "items": [

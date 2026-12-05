@@ -131,6 +131,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { graph.settings.prefs.collectLatest(::applyEffects) }
         scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
         scope.launch { tick() }
+        scope.launch { fadeLoop() }
         scope.launch { beats() }
     }
 
@@ -252,14 +253,13 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Every quarter second while playing: listening time, fades, the sleep timer. */
+    /** Every quarter second while playing: listening time, the sleep timer. */
     private suspend fun tick() {
         var lastSave = 0L
         while (scope.isActive) {
             delay(250)
             if (player.isPlaying) {
                 heardMs += 250
-                fade()
                 val now = System.currentTimeMillis()
                 if (now - lastSave > 10_000) {
                     lastSave = now
@@ -291,23 +291,40 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Fades in at the start of a song and out at its end, when a fade length is set. */
+    /**
+     * The fade between songs: a song comes up from silence over the fade length and goes
+     * back down over its last stretch, so one never starts or ends with a bump. It runs
+     * on its own quick beat (the main one is too slow to make a smooth ramp) and the
+     * curve is the one the ear follows: volume is heard in steps of ratio, not of amount,
+     * so a straight ramp sounds like nothing happening and then everything at once.
+     */
+    private suspend fun fadeLoop() {
+        while (scope.isActive) {
+            delay(if (prefs.fadeSeconds > 0) 50 else 400)
+            if (player.isPlaying || fadeGain != 1f) fade()
+        }
+    }
+
     private fun fade() {
         val fadeMs = prefs.fadeSeconds * 1000L
         val duration = player.duration
-        fadeGain = if (fadeMs <= 0 || duration == C.TIME_UNSET) {
+        fadeGain = if (fadeMs <= 0 || duration == C.TIME_UNSET || duration <= 0) {
             1f
         } else {
+            // Never more than a third of the song each way, so a short one still has a middle
+            val window = minOf(fadeMs, duration / 3).coerceAtLeast(1)
             val position = player.currentPosition
-            val fromEnd = duration - position
-            when {
-                position < fadeMs -> (position.toFloat() / fadeMs).coerceIn(0.05f, 1f)
-                fromEnd < fadeMs && player.hasNextMediaItem() -> (fromEnd.toFloat() / fadeMs).coerceIn(0f, 1f)
-                else -> 1f
-            }
+            val up = (position.toFloat() / window).coerceIn(0f, 1f)
+            // Something follows: the next in the queue, or autoplay's own pick; a song on repeat doesn't fade out
+            val continues = player.repeatMode != Player.REPEAT_MODE_ONE && (player.hasNextMediaItem() || prefs.autoplay)
+            val down = if (continues) ((duration - position).toFloat() / window).coerceIn(0f, 1f) else 1f
+            perceived(minOf(up, down))
         }
-        applyVolume()
+        if (player.volume != (levelGain * fadeGain * sleepGain).coerceIn(0f, 1f)) applyVolume()
     }
+
+    /** 0..1 along the fade to the amount of volume that sounds that far along. */
+    private fun perceived(x: Float): Float = if (x >= 1f) 1f else x * x
 
     /** The sound effects: hidara's own chain, Sonic's speed and pitch, Android's widening. */
     private fun applyEffects(p: Prefs) {

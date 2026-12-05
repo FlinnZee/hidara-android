@@ -6,7 +6,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,6 +97,8 @@ fun SettingsScreen() {
     var importing by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
+    var importingSpotify by remember { mutableStateOf(false) }
+    if (importingSpotify) com.nimaa.hidara.ui.library.SpotifyImportDialog(onDismiss = { importingSpotify = false })
     choosing?.let { (title, choices) ->
         IosMenu(
             onDismiss = { choosing = null },
@@ -125,17 +131,45 @@ fun SettingsScreen() {
     )
     val styleNow = com.nimaa.hidara.ui.player.PlayerStyle.of(prefs.playerStyle).name
 
+    val mine by graph.cloud.profile.collectAsState()
     TabPage(title = stringResource(R.string.title_settings), onBack = { nav.back() }, actions = {}) {
-        // The account
-        item(key = "account") {
+        // The hidara account: sign in, or the profile
+        item(key = "hidara-account") {
             Spacer(Modifier.height(4.dp))
             GroupedSection {
+                val me = mine
+                if (me == null) {
+                    GroupRow(
+                        stringResource(R.string.acc_row_title), icon = R.drawable.ph_user_plus, iconColor = Tints.blue,
+                        subtitle = stringResource(R.string.acc_row_body), chevron = true, divider = false, onClick = nav::account,
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth().clickable(onClick = nav::profile).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(58.dp).clip(CircleShape).background(hidara.bg2), contentAlignment = Alignment.Center) {
+                            val url = me.avatarUrl
+                            if (url != null) AsyncImage(url, null, Modifier.size(58.dp)) else Text(me.name.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = hidara.fg1)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(me.name, style = MaterialTheme.typography.headlineSmall, color = hidara.fg0, maxLines = 1)
+                            Text(me.email, style = MaterialTheme.typography.bodySmall, color = hidara.fg2, maxLines = 1)
+                        }
+                        Icon(painterResource(R.drawable.ph_caret_right), null, tint = hidara.fg3, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            GroupGap()
+        }
+        // YouTube Music
+        item(key = "account") {
+            GroupedSection(header = "YouTube Music") {
                 if (signedIn == null) {
                     GroupRow(
                         stringResource(R.string.set_sign_in), icon = R.drawable.ph_user_circle_fill, iconColor = Tints.red,
                         subtitle = stringResource(R.string.set_account_signed_out_short), chevron = true, onClick = nav::signIn,
                     )
-                    GroupRow(stringResource(R.string.import_link), icon = R.drawable.ph_playlist_fill, iconColor = Tints.pink, chevron = true, divider = false, onClick = { importing = true })
+                    GroupRow(stringResource(R.string.import_link), icon = R.drawable.ph_playlist_fill, iconColor = Tints.pink, chevron = true, onClick = { importing = true })
+                    GroupRow(stringResource(R.string.sp_title), icon = R.drawable.ph_spotify_logo, iconColor = Tints.green, chevron = true, divider = false, onClick = { importingSpotify = true })
                 } else {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(account?.photo, null, Modifier.size(58.dp).clip(CircleShape).background(hidara.bg2))
@@ -185,6 +219,7 @@ fun SettingsScreen() {
                 }
                 GroupRow(
                     stringResource(R.string.set_fade), icon = R.drawable.ph_infinity_fill, iconColor = Tints.pink,
+                    subtitle = stringResource(R.string.set_fade_body),
                     value = if (prefs.fadeSeconds == 0) stringResource(R.string.set_fade_off) else stringResource(R.string.set_fade_seconds, prefs.fadeSeconds),
                     divider = false,
                 )

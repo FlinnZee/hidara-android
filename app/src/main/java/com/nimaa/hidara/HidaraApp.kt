@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
@@ -50,6 +51,8 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        // Back in front: catch up with the account (at most every few minutes)
+        graph.scope.launch { visible.collect { if (it) graph.sync.resumed() } }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
             override fun onActivityStarted(activity: Activity) { _visible.value = ++started > 0 }
@@ -91,6 +94,9 @@ class AppGraph(private val app: Application) {
     val settings = Settings(app, scope)
     val db = HidaraDb.open(app)
     val library = Library(db)
+    val cloudApi = com.nimaa.hidara.data.cloud.CloudApi(http)
+    val cloud = com.nimaa.hidara.data.cloud.CloudAccount(app, cloudApi)
+    val sync = com.nimaa.hidara.data.cloud.CloudSync(scope, cloud, cloudApi, db).also { sync -> library.onChange = sync::poke }
     val account = AccountStore(app)
     val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)
@@ -120,6 +126,7 @@ class AppGraph(private val app: Application) {
     }
     val lyrics = LyricsRepository(http, music, db.lyrics())
     val motion = com.nimaa.hidara.data.motion.MotionCovers(http)
+    val spotify = com.nimaa.hidara.data.spotify.SpotifyImport(http, music)
     val device = DeviceMusic(app)
     val downloads = Downloads(app, library)
     val ytm = YtmSync(scope, innerTube, music, account, library, settings)

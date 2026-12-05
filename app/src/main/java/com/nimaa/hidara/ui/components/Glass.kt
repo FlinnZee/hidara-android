@@ -85,14 +85,29 @@ data class GlassStyle(
     /** Colour boost of what shows through; iOS glass is livelier than what's under it. */
     val saturation: Float = 1.7f,
     val rim: Boolean = true,
+    /**
+     * How far the picture bends where the glass is thick, at its edge (a lens: what's under the
+     * rim is pulled in and split a little into colours). Android 13 and later; 0 for flat glass.
+     */
+    val refract: Dp = 0.dp,
+    /** How far in from the edge the lens reaches. */
+    val lensDepth: Dp = 16.dp,
+    /** Light across the top of the surface, as on a pane of glass facing a window. */
+    val sheen: Float = 0.12f,
 ) {
     companion object {
         /** Bars and the tab pill. */
-        val Bar = GlassStyle(tint = Color(0xFF161618).copy(alpha = 0.62f), fallback = Color(0xF21C1C1E))
+        val Bar = GlassStyle(
+            tint = Color(0xFF1C1C1E).copy(alpha = 0.40f), fallback = Color(0xF21C1C1E),
+            blur = 22.dp, saturation = 1.9f, refract = 11.dp, lensDepth = 18.dp, sheen = 0.14f,
+        )
         /** Round buttons floating over artwork: lighter, so they read on dark covers too. */
-        val Button = GlassStyle(tint = Color(0xFF3A3A3C).copy(alpha = 0.42f), fallback = Color(0xCC3A3A3C), blur = 18.dp)
+        val Button = GlassStyle(
+            tint = Color(0xFF3A3A3C).copy(alpha = 0.30f), fallback = Color(0xCC3A3A3C),
+            blur = 16.dp, saturation = 1.9f, refract = 7.dp, lensDepth = 12.dp, sheen = 0.16f,
+        )
         /** The top bar once a page scrolls under it. */
-        val TopBar = GlassStyle(tint = Color(0xFF000000).copy(alpha = 0.55f), fallback = Color(0xF20A0A0A), blur = 30.dp, rim = false)
+        val TopBar = GlassStyle(tint = Color(0xFF000000).copy(alpha = 0.50f), fallback = Color(0xF20A0A0A), blur = 30.dp, saturation = 1.8f, rim = false, sheen = 0f)
     }
 }
 
@@ -100,6 +115,7 @@ fun Modifier.glass(backdrop: GlassBackdrop?, shape: Shape, style: GlassStyle = G
     val blurLayer = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
     val blurs = backdrop != null && GlassSupported
+    val lens = remember { Lens() }
     this
         .onGloballyPositioned { at = it.positionInRoot() }
         .drawBehind {
@@ -110,13 +126,24 @@ fun Modifier.glass(backdrop: GlassBackdrop?, shape: Shape, style: GlassStyle = G
             clipPath(path) {
                 if (blurs && backdrop!!.recorded) {
                     val radius = style.blur.toPx()
-                    if (Build.VERSION.SDK_INT >= 31) blurLayer.renderEffect = frost(radius, style.saturation)
+                    if (Build.VERSION.SDK_INT >= 33 && style.refract.value > 0f) {
+                        val corner = (shape as? androidx.compose.foundation.shape.CornerBasedShape)?.topStart?.toPx(size, this) ?: (minOf(size.width, size.height) / 2f)
+                        blurLayer.renderEffect = lens.effect(size.width, size.height, corner, style.lensDepth.toPx(), style.refract.toPx(), radius, style.saturation)
+                    } else if (Build.VERSION.SDK_INT >= 31) {
+                        blurLayer.renderEffect = frost(radius, style.saturation)
+                    }
                     blurLayer.alpha = a
                     blurLayer.record {
                         translate(backdrop.origin.x - at.x, backdrop.origin.y - at.y) { drawLayer(backdrop.layer) }
                     }
                     drawLayer(blurLayer)
                     drawRect(style.tint, alpha = a)
+                    if (style.sheen > 0f) {
+                        // Light from above: brightest at the top edge, gone by the middle
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.White.copy(alpha = style.sheen * a), 0.55f to Color.Transparent),
+                        )
+                    }
                 } else {
                     drawRect(style.fallback, alpha = a)
                 }
@@ -126,14 +153,23 @@ fun Modifier.glass(backdrop: GlassBackdrop?, shape: Shape, style: GlassStyle = G
                 drawPath(
                     path,
                     Brush.linearGradient(
-                        0f to Color.White.copy(alpha = 0.26f * a),
-                        0.45f to Color.White.copy(alpha = 0.05f * a),
-                        1f to Color.White.copy(alpha = 0.14f * a),
+                        0f to Color.White.copy(alpha = 0.42f * a),
+                        0.4f to Color.White.copy(alpha = 0.06f * a),
+                        0.7f to Color.White.copy(alpha = 0.04f * a),
+                        1f to Color.White.copy(alpha = 0.24f * a),
                         start = Offset.Zero,
                         end = Offset(size.width, size.height),
                     ),
-                    style = Stroke(width = 1.dp.toPx()),
+                    style = Stroke(width = 1.2.dp.toPx()),
                 )
+                // And a soft second line just inside it, where the glass's thickness would show
+                clipPath(path) {
+                    drawPath(
+                        path,
+                        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f * a), 0.5f to Color.Transparent, 1f to Color.White.copy(alpha = 0.05f * a)),
+                        style = Stroke(width = 4.dp.toPx()),
+                    )
+                }
             }
         }
 }
@@ -150,3 +186,60 @@ private fun frost(radius: Float, saturation: Float): androidx.compose.ui.graphic
         RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix), blur).asComposeRenderEffect()
     }
 }
+
+/**
+ * The glass lens: near the edge of a surface the picture under it is pulled inward and its
+ * colours parted a touch, as through the thick rim of a pane of glass; in the middle it lies
+ * flat. A small shader run over the blurred recording (Android 13+), made once per surface
+ * and size.
+ */
+private class Lens {
+    private var key = ""
+    private var cached: androidx.compose.ui.graphics.RenderEffect? = null
+    private var shader: android.graphics.RuntimeShader? = null
+
+    @androidx.annotation.RequiresApi(33)
+    fun effect(width: Float, height: Float, corner: Float, depth: Float, strength: Float, blur: Float, saturation: Float): androidx.compose.ui.graphics.RenderEffect {
+        val next = "$width|$height|$corner|$depth|$strength|$blur|$saturation"
+        cached?.let { if (key == next) return it }
+        val shader = shader ?: android.graphics.RuntimeShader(LENS_AGSL).also { shader = it }
+        shader.setFloatUniform("size", width, height)
+        shader.setFloatUniform("radius", corner)
+        shader.setFloatUniform("depth", depth)
+        shader.setFloatUniform("strength", strength)
+        val soften = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+        val matrix = ColorMatrix().apply { setSaturation(saturation) }
+        val coloured = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix), soften)
+        val bent = RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"), coloured)
+        return bent.asComposeRenderEffect().also { cached = it; key = next }
+    }
+}
+
+private const val LENS_AGSL = """
+uniform shader content;
+uniform float2 size;
+uniform float radius;
+uniform float depth;
+uniform float strength;
+
+float inside(float2 p) {
+    float2 halfSize = size * 0.5;
+    float2 q = abs(p - halfSize) - halfSize + radius;
+    return -(min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius);
+}
+
+half4 main(float2 coord) {
+    float d = inside(coord);
+    float t = clamp(1.0 - d / depth, 0.0, 1.0);
+    float2 toCentre = size * 0.5 - coord;
+    float2 dir = toCentre / max(length(toCentre), 1.0);
+    // Strongest right at the edge, easing to nothing at the depth
+    float bend = t * t * strength;
+    float2 shift = dir * bend;
+    half r = content.eval(coord + shift * 0.9).r;
+    half g = content.eval(coord + shift).g;
+    half b = content.eval(coord + shift * 1.15).b;
+    half a = content.eval(coord + shift).a;
+    return half4(r, g, b, a);
+}
+"""

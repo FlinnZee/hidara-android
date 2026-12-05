@@ -1,0 +1,146 @@
+package com.nimaa.hidara.data.cloud
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** The person's hidara account, as the account server knows it. */
+data class Profile(
+    val id: String,
+    val email: String,
+    val name: String,
+    val bio: String,
+    val ytmName: String?,
+    val avatarVersion: Int,
+) {
+    /** Where the picture is, or null when there isn't one. */
+    val avatarUrl: String? get() = if (avatarVersion > 0) "${CloudApi.BASE}/v1/avatar/$id?v=$avatarVersion" else null
+}
+
+/** An answer the server gave on purpose ("that email and password do not match"), fit to show as it is. */
+class CloudException(message: String, val status: Int) : IOException(message)
+
+/** Talking to the account server. Everything here can fail with no network; callers carry on without it. */
+class CloudApi(http: OkHttpClient) {
+    // A slow connection is normal for this server: long timeouts, and never on the player's own client
+    private val client = http.newBuilder()
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS)
+        .build()
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    suspend fun signUp(email: String, password: String, name: String, device: String): Granted =
+        granted(call("POST", "/v1/signup", null, buildJsonObject {
+            put("email", JsonPrimitive(email)); put("password", JsonPrimitive(password))
+            put("name", JsonPrimitive(name)); put("device", JsonPrimitive(device))
+        }))
+
+    suspend fun signIn(email: String, password: String, device: String): Granted =
+        granted(call("POST", "/v1/login", null, buildJsonObject {
+            put("email", JsonPrimitive(email)); put("password", JsonPrimitive(password)); put("device", JsonPrimitive(device))
+        }))
+
+    suspend fun recover(email: String, code: String, password: String, device: String): Granted =
+        granted(call("POST", "/v1/recover", null, buildJsonObject {
+            put("email", JsonPrimitive(email)); put("code", JsonPrimitive(code))
+            put("password", JsonPrimitive(password)); put("device", JsonPrimitive(device))
+        }))
+
+    suspend fun me(token: String): Profile = profile(call("GET", "/v1/me", token, null))
+
+    suspend fun update(token: String, name: String? = null, bio: String? = null, ytmName: String? = null, clearYtm: Boolean = false): Profile =
+        profile(call("PATCH", "/v1/me", token, buildJsonObject {
+            name?.let { put("name", JsonPrimitive(it)) }
+            bio?.let { put("bio", JsonPrimitive(it)) }
+            if (clearYtm) put("ytmName", JsonPrimitive("")) else ytmName?.let { put("ytmName", JsonPrimitive(it)) }
+        }))
+
+    suspend fun changePassword(token: String, current: String, next: String) {
+        call("POST", "/v1/me/password", token, buildJsonObject {
+            put("current", JsonPrimitive(current)); put("next", JsonPrimitive(next))
+        })
+    }
+
+    suspend fun putAvatar(token: String, bytes: ByteArray, type: String): Profile =
+        profile(call("PUT", "/v1/me/avatar", token, null, raw = bytes.toRequestBody(type.toMediaType())))
+
+    suspend fun removeAvatar(token: String): Profile = profile(call("DELETE", "/v1/me/avatar", token, null))
+
+    suspend fun signOut(token: String) {
+        runCatching { call("POST", "/v1/logout", token, null) }
+    }
+
+    suspend fun deleteAccount(token: String, password: String) {
+        call("DELETE", "/v1/me", token, buildJsonObject { put("password", JsonPrimitive(password)) })
+    }
+
+    suspend fun exportAll(token: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(BASE + "/v1/export").header("Authorization", "Bearer $token").build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body.string()
+            if (!response.isSuccessful) throw failure(response.code, body)
+            body
+        }
+    }
+
+    suspend fun sync(token: String, body: JsonObject): JsonObject = call("POST", "/v1/sync", token, body)
+
+    private suspend fun call(method: String, path: String, token: String?, body: JsonObject?, raw: okhttp3.RequestBody? = null): JsonObject =
+        withContext(Dispatchers.IO) {
+            val payload = raw ?: body?.toString()?.toRequestBody(JSON)
+            val request = Request.Builder().url(BASE + path)
+                .method(method, payload ?: if (method == "GET") null else "".toRequestBody(JSON))
+                .apply { token?.let { header("Authorization", "Bearer $it") } }
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body.string()
+                if (!response.isSuccessful) throw failure(response.code, text)
+                runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+            }
+        }
+
+    private fun failure(status: Int, text: String): CloudException {
+        val message = runCatching { (json.parseToJsonElement(text) as JsonObject)["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        return CloudException(message ?: "The account server answered $status.", status)
+    }
+
+    private fun profile(answer: JsonObject): Profile = parseProfile(answer["user"] as JsonObject)
+
+    private fun granted(answer: JsonObject) = Granted(
+        token = answer["token"]!!.jsonPrimitive.content,
+        profile = profile(answer),
+        recoveryCode = answer["recoveryCode"]?.jsonPrimitive?.contentOrNull,
+    )
+
+    companion object {
+        val BASE: String = com.nimaa.hidara.BuildConfig.CLOUD_BASE
+        private val JSON = "application/json".toMediaType()
+
+        fun parseProfile(user: JsonObject) = Profile(
+            id = user["id"]!!.jsonPrimitive.content,
+            email = user["email"]!!.jsonPrimitive.content,
+            name = user["name"]!!.jsonPrimitive.content,
+            bio = user["bio"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            ytmName = user["ytmName"]?.jsonPrimitive?.contentOrNull,
+            avatarVersion = user["avatarVersion"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+        )
+    }
+}
+
+class Granted(val token: String, val profile: Profile, val recoveryCode: String?)
+
+internal fun JsonElement?.array(): JsonArray = this as? JsonArray ?: JsonArray(emptyList())

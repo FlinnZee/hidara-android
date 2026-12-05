@@ -27,6 +27,9 @@ data class SongEntity(
     val localUri: String?,
     /** When it was liked; null when it isn't. */
     val likedAt: Long? = null,
+    /** When the like (or the un-like) last changed, and whether the account hasn't heard of it yet. */
+    val likeChangedAt: Long = 0,
+    val likeDirty: Boolean = false,
 ) {
     fun toSong() = Song(
         id = id,
@@ -59,7 +62,7 @@ data class SongEntity(
 }
 
 /** One listen. [source] is "phone" for plays here, "ytmusic" for plays counted from the account's history. */
-@Entity(tableName = "plays", indices = [Index("songId"), Index("playedAt")])
+@Entity(tableName = "plays", indices = [Index("songId"), Index("playedAt"), Index("uid", unique = true)])
 data class PlayEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val songId: String,
@@ -67,6 +70,10 @@ data class PlayEntity(
     val msPlayed: Long,
     val skipped: Boolean,
     val source: String,
+    /** The same on every device this play reaches, so it is never counted twice. */
+    val uid: String = java.util.UUID.randomUUID().toString(),
+    /** Whether the account has it. */
+    val pushed: Boolean = false,
 )
 
 @Entity(tableName = "playlists")
@@ -77,6 +84,17 @@ data class PlaylistEntity(
     /** Set when this playlist was saved from YouTube Music. */
     val ytmId: String? = null,
     val thumbnail: String? = null,
+    /** The same on every device the playlist reaches. */
+    val uid: String = java.util.UUID.randomUUID().toString(),
+    val description: String = "",
+    /** When it last changed (name, songs, picture, description), for settling edits made on two devices. */
+    val updatedAt: Long = createdAt,
+    /** Removed, but kept until the account has heard of it. */
+    val deleted: Boolean = false,
+    /** Changed here and not yet sent to the account. */
+    val dirty: Boolean = true,
+    /** Where it came from: "spotify" for an import, "ytmusic" when saved from there. */
+    val origin: String? = null,
 )
 
 @Entity(tableName = "playlist_songs", primaryKeys = ["playlistId", "position"], indices = [Index("songId")])
@@ -94,6 +112,8 @@ data class SavedAlbumEntity(
     val year: String?,
     val thumbnail: String?,
     val savedAt: Long,
+    val deleted: Boolean = false,
+    val dirty: Boolean = true,
 ) {
     fun toItem() = AlbumItem(id, title, artistNames.split(SEP).filter { it.isNotEmpty() }.map { ArtistRef(it) }, year, thumbnail)
 
@@ -109,6 +129,8 @@ data class SavedArtistEntity(
     val name: String,
     val thumbnail: String?,
     val savedAt: Long,
+    val deleted: Boolean = false,
+    val dirty: Boolean = true,
 ) {
     fun toItem() = ArtistItem(id, name, null, thumbnail)
 }

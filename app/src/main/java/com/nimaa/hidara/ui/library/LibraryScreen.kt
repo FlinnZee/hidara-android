@@ -94,12 +94,15 @@ fun LibraryScreen() {
         ytm = if (signedIn != null) runCatching { graph.ytm.libraryPlaylists() }.getOrDefault(emptyList()) else emptyList()
     }
 
+    var importing by remember { mutableStateOf(false) }
+    if (importing) SpotifyImportDialog(onDismiss = { importing = false })
     TabPage(title = stringResource(R.string.title_library)) {
         item(key = "rows") {
             Column(Modifier.padding(top = 4.dp)) {
                 Shelf.entries.forEach { shelf -> LibraryRow(shelf.icon, stringResource(shelf.label)) { nav.libraryShelf(shelf.name) } }
                 LibraryRow(R.drawable.ph_clock_counter_clockwise, stringResource(R.string.history_open)) { nav.history() }
-                LibraryRow(R.drawable.ph_sparkle, stringResource(R.string.tab_wrapped), divider = false) { nav.wrapped() }
+                LibraryRow(R.drawable.ph_sparkle, stringResource(R.string.tab_wrapped)) { nav.wrapped() }
+                LibraryRow(R.drawable.ph_spotify_logo, stringResource(R.string.sp_title), divider = false) { importing = true }
             }
             Spacer(Modifier.height(30.dp))
             SectionHeader(stringResource(R.string.library_your_playlists), onMore = { nav.libraryShelf(Shelf.Playlists.name) })
@@ -226,10 +229,12 @@ private fun PlaylistsList() {
     val liked by graph.library.liked.collectAsState(emptyList())
     val signedIn by graph.account.auth.collectAsState()
     var naming by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var ytm by remember { mutableStateOf(emptyList<PlaylistItem>()) }
     LaunchedEffect(signedIn) {
         ytm = if (signedIn != null) runCatching { graph.ytm.libraryPlaylists() }.getOrDefault(emptyList()) else emptyList()
     }
+    if (importing) SpotifyImportDialog(onDismiss = { importing = false })
     if (naming) {
         NameDialog(stringResource(R.string.new_playlist), "", onDismiss = { naming = false }) { name ->
             scope.launch { nav.localPlaylist(graph.library.createPlaylist(name)) }
@@ -246,6 +251,15 @@ private fun PlaylistsList() {
             },
             titleColor = hidara.accent,
         ) { naming = true }
+        ListRow(
+            title = stringResource(R.string.sp_title), subtitle = stringResource(R.string.sp_row_body),
+            art = {
+                Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.small).background(hidara.bg1), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ph_spotify_logo), null, tint = hidara.accent)
+                }
+            },
+            titleColor = hidara.accent,
+        ) { importing = true }
         ListRow(
             stringResource(R.string.liked_songs), pluralStringResource(R.plurals.songs_count, liked.size, liked.size),
             art = { LikedArt(Modifier.size(56.dp), 24.dp) },

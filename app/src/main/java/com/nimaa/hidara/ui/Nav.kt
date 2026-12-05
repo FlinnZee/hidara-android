@@ -23,6 +23,8 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun settings() = controller.navigate("settings")
     fun effects() = controller.navigate("effects")
     fun signIn() = controller.navigate("signin")
+    fun account() = controller.navigate("account")
+    fun profile() = controller.navigate("profile")
     fun history() = controller.navigate("history")
     fun wrapped() = controller.navigate("wrapped")
     fun libraryShelf(name: String) = controller.navigate("library/$name")

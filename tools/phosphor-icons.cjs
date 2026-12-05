@@ -13,6 +13,20 @@ const fs = require('fs')
 const path = require('path')
 
 const ICONS = [
+  'Camera',
+  'LockSimple',
+  'EnvelopeSimple',
+  'Eye',
+  'EyeSlash',
+  'Copy',
+  'CloudArrowUp',
+  'Key',
+  'ShieldCheck',
+  'WarningCircle',
+  'Image',
+  'ArrowsClockwise',
+  'UserPlus',
+  'SpotifyLogo',
   'HouseSimple',
   'MagnifyingGlass',
   'Books',

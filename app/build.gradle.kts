@@ -15,10 +15,13 @@ android {
         applicationId = "com.nimaa.hidara"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.8.0"
+        versionCode = 11
+        versionName = "0.9.0"
         // Every build is labelled beta until the first full release
         buildConfigField("boolean", "BETA", "true")
+        // The account server; a test build can point at a local one: -PcloudBase=http://10.0.2.2:8787
+        val cloudBase = (project.findProperty("cloudBase") as String?) ?: "https://hidara-account.drv0id.workers.dev"
+        buildConfigField("String", "CLOUD_BASE", "\"$cloudBase\"")
     }
 
     // The key every published APK is signed with. Android installs an update only when it's
@@ -110,6 +113,7 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.service)

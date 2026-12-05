@@ -150,7 +150,8 @@ fun LocalPlaylistScreen(id: Long) {
     val current by graph.player.current.collectAsState()
     val playing by graph.player.isPlaying.collectAsState()
     var menuFor by remember { mutableStateOf<Int?>(null) }
-    var renaming by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var find by rememberSaveable { mutableStateOf("") }
@@ -199,17 +200,14 @@ fun LocalPlaylistScreen(id: Long) {
             name, pluralStringResource(R.plurals.songs_count, songs.size, songs.size), playlist?.thumbnail ?: songs.firstOrNull()?.thumbnail, songs,
             link = playlist?.ytmId?.let { "https://music.youtube.com/playlist?list=$it" }, onDismiss = { menu = false },
             more = listOf(
-                MenuAction(stringResource(R.string.rename), R.drawable.ph_pencil_simple) { renaming = true; menu = false },
+                MenuAction(stringResource(R.string.pl_add_songs), R.drawable.ph_plus_circle) { adding = true; menu = false },
+                MenuAction(stringResource(R.string.pl_edit), R.drawable.ph_pencil_simple) { editing = true; menu = false },
                 MenuAction(stringResource(R.string.delete_playlist), R.drawable.ph_trash, destructive = true) { deleting = true; menu = false },
             ),
         )
     }
-    if (renaming) {
-        NameDialog(stringResource(R.string.rename), name, onDismiss = { renaming = false }) { newName ->
-            scope.launch { graph.library.renamePlaylist(id, newName) }
-            renaming = false
-        }
-    }
+    if (editing) playlist?.let { EditPlaylistDialog(it, songs.firstOrNull()?.thumbnail, onDismiss = { editing = false }) }
+    if (adding) AddSongsDialog(id, songs.map { it.id }.toSet(), onDismiss = { adding = false })
     if (deleting) {
         AlertDialog(
             onDismissRequest = { deleting = false },
@@ -237,10 +235,23 @@ fun LocalPlaylistScreen(id: Long) {
             CollectionHeader(
                 title = name,
                 cover = playlist?.thumbnail ?: songs.firstOrNull()?.thumbnail,
-                lines = listOf(stringResource(R.string.playlist_on_phone)),
+                lines = listOf(
+                    stringResource(
+                        when (playlist?.origin) {
+                            "spotify" -> R.string.playlist_from_spotify
+                            "ytmusic" -> R.string.playlist_from_ytm
+                            else -> R.string.playlist_on_phone
+                        },
+                    ),
+                ),
+                description = playlist?.description?.takeIf { it.isNotBlank() && !it.startsWith("From Spotify") },
                 onPlay = if (songs.isEmpty()) null else { { graph.player.play(songs, source = name) } },
                 onShuffle = if (songs.isEmpty()) null else { { graph.player.play(songs, source = name, shuffle = true) } },
             )
+            Row(Modifier.padding(horizontal = PageGutter, vertical = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                com.nimaa.hidara.ui.components.TintPill(R.drawable.ph_plus_circle, stringResource(R.string.pl_add_songs), { adding = true }, Modifier.weight(1f))
+                com.nimaa.hidara.ui.components.TintPill(R.drawable.ph_pencil_simple, stringResource(R.string.pl_edit), { editing = true }, Modifier.weight(1f))
+            }
             if (songs.size > 8) FindAndSort(find, { find = it }, emptyList(), 0, {})
             if (stored != null && songs.isEmpty()) {
                 Text(

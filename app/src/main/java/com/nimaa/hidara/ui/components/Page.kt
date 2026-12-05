@@ -98,13 +98,16 @@ fun AccountButton(modifier: Modifier = Modifier) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
     val info by graph.account.info.collectAsState()
+    val mine by graph.cloud.profile.collectAsState()
     Box(
         modifier.size(34.dp).clip(CircleShape).background(hidara.bg2).bounceClick { nav.settings() },
         contentAlignment = Alignment.Center,
     ) {
-        val photo = info?.photo
+        val photo = mine?.avatarUrl ?: info?.photo
         if (photo != null) {
             AsyncImage(photo, stringResource(R.string.tab_settings), Modifier.fillMaxSize())
+        } else if (mine != null) {
+            androidx.compose.material3.Text(mine!!.name.take(1).uppercase(), style = androidx.compose.material3.MaterialTheme.typography.titleSmall, color = hidara.fg1)
         } else {
             Icon(painterResource(R.drawable.ph_user_fill), stringResource(R.string.tab_settings), tint = hidara.fg1, modifier = Modifier.size(18.dp))
         }

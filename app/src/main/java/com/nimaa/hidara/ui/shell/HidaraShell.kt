@@ -122,6 +122,12 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         Welcome(onDone = {})
         return
     }
+    // After an install or an update: once, a way to make an account or sign in (or to carry on without)
+    var offerAccount by remember { mutableStateOf(!graph.cloud.offered) }
+    if (offerAccount) {
+        com.nimaa.hidara.ui.account.AccountFlow(onDone = { offerAccount = false })
+        return
+    }
     var whatsNew by remember { mutableStateOf(graph.updater.unseen()) }
     LaunchedEffect(Unit) { if (whatsNew.isEmpty()) graph.updater.markSeen() }
 
@@ -207,7 +213,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         }
     }
 
-    val showBar = route != "signin"
+    val showBar = route != "signin" && route != "account"
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (showBar) tabBarReach(current != null) + navInset + 14.dp else navInset
     val pad = PaddingValues(bottom = bottomInset)
@@ -290,6 +296,8 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         composable("settings") { SettingsScreen() }
                         composable("effects") { EffectsScreen() }
                         composable("signin") { Box(Modifier.padding(pad)) { SignInScreen() } }
+                        composable("account") { com.nimaa.hidara.ui.account.AccountFlow(onDone = { nav.back() }) }
+                        composable("profile") { com.nimaa.hidara.ui.account.ProfileScreen() }
                     }
                 }
                 if (showBar) {
